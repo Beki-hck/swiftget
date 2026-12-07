@@ -1,0 +1,15 @@
+build/
+node_modules/
+test-output/
+test-results/
+playwright-report/
+*.sgpart
+cmd/setup/payload/SwiftGet.exe
+cmd/setup/payload/version.txt
+cmd/setup/payload/extension/
+# Private notes and pictures that are not part of the public code
+CLAUDE.md
+CLAUDE.local.md
+design/
+.env
+*.key

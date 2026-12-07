@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SwiftGet remote</title><meta name="apple-mobile-web-app-title" content="SwiftGet"><meta name="theme-color" content="#111214">
+<style>
+:root{--base:#111214;--panel:#18191c;--raised:#202125;--field:#0c0d0f;--line:#232428;--line2:#34363b;--text:#efeff1;--muted:#8f9198;--accent:#a8c7ff;--onacc:#0b1220;--good:#8fd8b4;--bad:#f0a8a8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--base);color:var(--text);font:16px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif}
+body{padding:0 0 calc(24px + env(safe-area-inset-bottom))}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+header{padding:18px 16px 4px;display:flex;align-items:flex-start;gap:12px}
+.brand{font-weight:600;font-size:14px;color:var(--muted);letter-spacing:.02em;display:flex;align-items:center;gap:6px}.brand .logo{width:16px;height:16px;flex:none;color:var(--accent)}
+#speed{font:300 40px/1.1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin-top:2px;font-variant-numeric:tabular-nums}
+#sub{color:var(--muted);font-size:14px;margin-top:2px}
+.grow{flex:1;min-width:0}
+.ib{width:44px;height:44px;border-radius:10px;border:1px solid var(--line2);background:transparent;display:grid;place-items:center;flex:none}
+.ib svg{width:20px;height:20px}
+.ib.on{border-color:var(--accent);color:var(--accent)}
+.tools{display:flex;gap:8px;margin-top:4px}
+#whenLine{margin:6px 16px 0;color:var(--accent);font-size:14px;display:none}
+form.omni{display:flex;gap:8px;padding:12px 16px 4px}
+input,select{min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line2);background:var(--field);outline:none}
+input:focus,select:focus{border-color:var(--accent)}
+form.omni input{flex:1}
+.btn{border:1px solid var(--line2);background:transparent;border-radius:10px;padding:11px 16px;white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--onacc);border-color:var(--accent);font-weight:600}
+.btn.q{border-color:transparent;color:var(--bad);padding-left:4px;padding-right:4px}
+.btn:disabled{opacity:.5}
+.hint{color:var(--muted);font-size:13px;padding:0 16px}
+.seg{display:flex;margin:12px 16px 4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{flex:1;border:0;background:transparent;border-radius:8px;padding:9px 4px;color:var(--muted)}
+.seg button.on{background:var(--raised);color:var(--text)}
+ul{list-style:none;margin:0;padding:8px 16px}
+li.row{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+li.row:active{background:var(--raised)}
+li.row .n{white-space:normal;overflow-wrap:anywhere}
+li.row .w{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.find{display:flex;margin:8px 16px 0}.find input{flex:1;padding:10px 12px}
+.n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w{color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li.error .w{color:var(--bad)}
+.pb{height:3px;background:var(--line2);border-radius:2px;margin-top:10px;overflow:hidden}.pb i{display:block;height:3px;background:var(--accent)}
+li.done .pb{display:none}
+.empty{color:var(--muted);text-align:center;padding:32px 16px}
+#toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));background:var(--raised);border:1px solid var(--line2);border-left:3px solid var(--accent);border-radius:10px;padding:12px 14px;display:none;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.5);font-size:15px}
+#toast.err{border-left-color:var(--bad)}
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:var(--panel);border-top:1px solid var(--line2);border-radius:14px 14px 0 0;padding:8px 16px calc(20px + env(safe-area-inset-bottom));display:none;z-index:21}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 12px}
+.sheet h2{font-size:18px;font-weight:600;margin:0 0 4px;overflow-wrap:anywhere}
+.sheet .sub{color:var(--muted);font-size:14px;margin-bottom:12px;overflow-wrap:anywhere}
+.acts{display:flex;flex-direction:column;gap:8px}
+.acts .btn{width:100%;text-align:left}
+.row2{display:flex;gap:8px;align-items:center;margin:8px 0}
+.row2 input{flex:1}
+.choice{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+.choice.on{border-color:var(--accent)}
+.choice .grow{overflow:hidden}
+.dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--line2);flex:none}
+.choice.on .dot{border:5px solid var(--accent)}
+.box{width:20px;height:20px;border-radius:5px;border:2px solid var(--line2);flex:none;display:grid;place-items:center}
+.choice.on .box{background:var(--accent);border-color:var(--accent)}
+.choice.on .box::after{content:"";width:5px;height:10px;border:solid var(--onacc);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.small{color:var(--muted);font-size:13px;white-space:nowrap}
+.thumb{width:100%;max-height:200px;object-fit:contain;border-radius:10px;background:var(--field);margin-bottom:10px}
+.foot{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom));background:var(--panel);padding:10px 0 calc(20px + env(safe-area-inset-bottom));margin-bottom:calc(-20px - env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;border-top:1px solid var(--line)}
+.foot .grow{color:var(--muted);font-size:14px}
+.files .choice{padding:9px 12px}
+.tag{font-size:12px;color:var(--muted);border:1px solid var(--line2);border-radius:6px;padding:0 6px;margin-left:6px}
+.res{display:block;width:100%;text-align:left;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:6px}
+.spin{color:var(--muted);font-size:14px;padding:8px 0}
+</style></head><body>
+<header>
+ <div class="grow"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#415775"/><path fill="#fff" transform="translate(7 7) scale(.78) translate(4 2) scale(.0625) translate(-250 -500)" d="M262 661 C300 645 345 640 380 650 C395 640 400 610 430 580 C540 490 870 500 1075 652 C950 632 760 640 600 735 C600 790 640 832 741 856 C880 905 1000 990 1086 1087 C980 1000 830 910 682 914 C660 960 700 1060 950 1322 C800 1220 620 1000 528 925 C480 1000 520 1300 588 1446 C420 1290 285 1080 295 880 C298 820 315 775 334 757 C318 715 300 690 262 661Z"/></svg>SwiftGet</div><div id="speed">…</div><div id="sub">Connecting to your computer</div></div>
+ <div class="tools">
+  <button class="ib" id="pa" aria-label="Pause all" title="Pause all"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 4v12M13 4v12"/></svg></button>
+  <button class="ib" id="ra" aria-label="Resume all" title="Resume all"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4l10 6-10 6z"/></svg></button>
+  <button class="ib" id="wd" aria-label="When done" title="When done"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12A6.5 6.5 0 0 1 8 4a6.5 6.5 0 1 0 8 8z"/></svg></button>
+ </div>
+</header>
+<div id="whenLine"></div>
+<form class="omni" id="f"><input id="l" placeholder="Paste a link, or search" aria-label="Paste a link, or search" autocomplete="off" autocapitalize="off"><button class="btn p" id="go">Go</button></form>
+<div class="hint">A link is downloaded. Words search YouTube, the Internet Archive and your torrent places.</div>
+<div class="seg" role="tablist"><button data-f="active" class="on">Active</button><button data-f="done">Finished</button><button data-f="all">All</button></div>
+<div class="find"><input id="find" type="search" placeholder="Find in the list (for example part23)" aria-label="Find in the list" autocomplete="off" autocapitalize="off"></div>
+<ul id="list"></ul>
+<div class="veil" id="veil"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div id="toast" role="status"></div>
+<script>
+const $=(s)=>document.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+let filter='active',last=null,openId=null;
+function size(b){if(!(b>0))return '';const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return (i>1?b.toFixed(1):Math.round(b))+' '+u[i]}
+function dur(s){if(!(s>0))return '';s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')}
+let tt=null;function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',err?6000:3500)}
+async function act(body){try{const r=await fetch('do',{method:'POST',headers:{'X-SwiftGet':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){toast('The remote was switched off on the computer.',true);return null}const j=await r.json();if(j.error){toast(j.error,true);return null}if(j.msg)toast(j.msg);load();return j}
+ catch(e){toast('Cannot reach the computer. Is SwiftGet still open there?',true);return null}}
+// ---- sheet (a box that slides up from the bottom)
+function openSheet(kids){const s=$('#sheet');s.replaceChildren(el('div','grab'),...kids);s.style.display='block';$('#veil').style.display='block';s.scrollTop=0}
+function closeSheet(){$('#sheet').style.display='none';$('#veil').style.display='none';openId=null}
+$('#veil').onclick=closeSheet;
+function btn(text,cls,fn){const b=el('button','btn '+(cls||''),text);b.type='button';b.onclick=fn;return b}
+// ---- the list
+const ACTIVE=['running','waiting','checking','link','asking','paused','error'];
+function row(it){const li=el('li','row '+it.status);li.dataset.id=it.id;li.append(el('div','n',it.name||'…'),el('div','w',it.words));
+ const pb=el('div','pb'),i=el('i');i.style.width=(it.pct<0?0:Math.min(100,it.pct))+'%';pb.append(i);li.append(pb);li.onclick=()=>rowSheet(it.id);return li}
+function draw(){if(!last)return;let items=last.items.slice().reverse();
+ if(filter==='active')items=items.filter((x)=>ACTIVE.includes(x.status));if(filter==='done')items=items.filter((x)=>x.status==='done');
+ const q=$('#find').value.trim().toLowerCase();if(q)items=items.filter((x)=>(x.name||'').toLowerCase().includes(q));
+ const ul=$('#list');if(!items.length){ul.replaceChildren(el('li','empty',q?'Nothing with those letters here. Try All.':filter==='active'?'Nothing is downloading. Paste a link above.':'Nothing here yet.'));return}
+ ul.replaceChildren(...items.slice(0,150).map(row))}
+async function load(){try{const r=await fetch('list');if(!r.ok){$('#speed').textContent='Off';$('#sub').textContent='The remote was switched off on the computer.';return}
+ last=await r.json();$('#speed').textContent=last.speed;$('#sub').textContent=last.running?last.running+' downloading':'Nothing downloading';
+ const wl=$('#whenLine');const W={sleep:'sleep',shutdown:'shut down',close:'close SwiftGet'};wl.style.display=last.when&&last.when!=='none'?'block':'none';wl.textContent=last.when&&last.when!=='none'?'When everything is done: '+W[last.when]:'';$('#wd').classList.toggle('on',!!last.when&&last.when!=='none');
+ draw();if(openId)rowSheet(openId,true)}catch(e){$('#sub').textContent='Cannot reach the computer. Is it on, with SwiftGet open?'}}
+document.querySelectorAll('.seg button').forEach((b)=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.seg button').forEach((x)=>x.classList.toggle('on',x===b));draw()});
+// ---- one download
+function rowSheet(id,refresh){const it=last&&last.items.find((x)=>x.id===id);if(!it){if(refresh)closeSheet();return}
+ if(refresh){const s=$('#sheet');const w=s.querySelector('.sub');if(w)w.textContent=it.words;return}
+ openId=id;const a=el('div','acts');
+ if(['running','waiting','checking','link'].includes(it.status))a.append(btn('Pause','',()=>{act({act:'pause',id});closeSheet()}));
+ if(['paused','error'].includes(it.status))a.append(btn(it.status==='error'?'Try again':'Resume','p',()=>{act({act:'resume',id});closeSheet()}));
+ if(it.file){const g=el('a','btn p','Save on this phone');g.href='file/'+encodeURIComponent(id);g.setAttribute('download','');g.style.textDecoration='none';g.style.display='block';a.append(g)}
+ if(it.status!=='done')a.append(btn(it.limit?'Speed limit: '+Math.round(it.limit/1024)+' KB/s':'Limit its speed','',()=>limitSheet(it)));
+ a.append(btn('Remove…','q',()=>removeSheet(it)));
+ openSheet([el('h2','',it.name),el('div','sub',it.words),a])}
+function limitSheet(it){const inp=el('input');inp.type='number';inp.inputMode='numeric';inp.min='0';inp.placeholder='KB/s (0 = no limit)';inp.value=it.limit?Math.round(it.limit/1024):'';
+ openSheet([el('h2','','Limit its speed'),el('div','sub',it.name),el('div','row2'),btn('Save','p',()=>{act({act:'limit',id:it.id,kb:parseInt(inp.value||'0',10)||0});closeSheet()})]);
+ const r=$('#sheet .row2');r.append(inp,el('span','small','KB/s'));inp.focus()}
+function removeSheet(it){openSheet([el('h2','','Remove '+it.name+'?'),el('div','sub','Take it off the list only, or also delete its file from the computer.'),
+ (()=>{const a=el('div','acts');a.append(btn('Take off the list (keep the file)','',()=>{act({act:'remove',id:it.id});closeSheet()}),btn('Remove and delete the file','q',()=>{act({act:'remove',id:it.id,delete:true});closeSheet()}),btn('Cancel','',closeSheet));return a})()])}
+// ---- pause all, resume all, when done
+$('#pa').onclick=()=>act({act:'pauseall'});$('#ra').onclick=()=>act({act:'resumeall'});
+$('#wd').onclick=()=>{const cur=last&&last.when||'none';let pick=cur;const opts={none:'Do nothing',sleep:'Put the computer to sleep',shutdown:'Shut down the computer',close:'Close SwiftGet'};
+ const list=el('div');for(const k of Object.keys(opts)){const c=el('div','choice'+(k===pick?' on':''));c.append(el('span','dot'),el('span','grow',opts[k]));c.onclick=()=>{pick=k;list.querySelectorAll('.choice').forEach((x)=>x.classList.toggle('on',x===c))};list.append(c)}
+ openSheet([el('h2','','When every download is finished'),el('div','sub','The computer waits one minute first, so someone there can cancel.'),list,el('div','row2'),btn('OK','p',()=>{act({act:'whendone',kind:pick});closeSheet()})])};
+// ---- the box at the top: a link or words
+const isLink=(t)=>/^(https?:|ftp:|magnet:)/i.test(t);
+$('#f').onsubmit=async(e)=>{e.preventDefault();const v=$('#l').value.trim();if(!v)return;$('#l').blur();
+ if(isLink(v)){if(/^magnet:/i.test(v)){torrentBox(v)}else{const j=await act({act:'add',link:v});if(!j)return;if(j.need==='video')videoBox(v);else if(j.need==='torrent')torrentBox(v)}}
+ else searchBox(v);$('#l').value=''};
+// ---- video box
+async function videoBox(link){openSheet([el('h2','','Looking at the video…'),el('div','spin','This takes a few seconds.')]);
+ const j=await act({act:'video',link});if(!j){closeSheet();return}const v=j.video;let pick=v.default||(v.choices[0]&&v.choices[0].id)||'best';
+ const kids=[];if(v.thumb&&/^https:/.test(v.thumb)){const im=el('img','thumb');im.src=v.thumb;im.alt='';im.referrerPolicy='no-referrer';im.onerror=()=>im.remove();kids.push(im)}
+ kids.push(el('h2','',v.title||'Video'));kids.push(el('div','sub',[v.uploader,v.site,v.playlist?v.entries.length+' videos':dur(v.duration),v.live?'live now':''].filter(Boolean).join(' · ')));
+ let minutes=null;
+ if(!v.live){const list=el('div');for(const c of v.choices){const r=el('div','choice'+(c.id===pick?' on':''));const g=el('span','grow',c.label);r.append(el('span','dot'),g,el('span','small',size(c.size)));r.onclick=()=>{pick=c.id;list.querySelectorAll('.choice').forEach((x)=>x.classList.toggle('on',x===r))};list.append(r)}kids.push(list)}
+ else{minutes=el('input');minutes.type='number';minutes.inputMode='numeric';minutes.placeholder='Stop after N minutes (empty = when stopped)';const r=el('div','row2');r.append(minutes);kids.push(r)}
+ const foot=el('div','foot');foot.append(el('span','grow',v.playlist?'All '+v.entries.length+' videos, numbered':''),btn(v.live?'Record':'Download','p',async()=>{
+  const ok=await act({act:'videoadd',link,title:v.title,quality:v.live?'best':pick,playlist:v.playlist,entries:v.playlist?v.entries:null,live:v.live,minutes:minutes?parseInt(minutes.value||'0',10)||0:0});if(ok)closeSheet()}));kids.push(foot);
+ openSheet(kids)}
+// ---- torrent box
+async function torrentBox(link){openSheet([el('h2','','Asking for the list of files…'),el('div','spin','A magnet link can take up to a few minutes.')]);
+ const j=await act({act:'torrent',link});if(!j){closeSheet();return}const t=j.torrent;const files=t.files.filter((f)=>!f.pad);const want=t.files.map((f)=>!f.pad);
+ const count=el('span','grow');const upd=()=>{let n=0,b=0;t.files.forEach((f,i)=>{if(want[i]&&!f.pad){n++;b+=f.size}});count.textContent='Ticked '+n+' of '+files.length+' · '+size(b)};
+ const list=el('div','files');const rows=[];t.files.forEach((f,i)=>{if(f.pad)return;const r=el('div','choice on');const g=el('span','grow');const nm=el('div','n',f.path.split('/').pop());const pth=f.path.includes('/')?el('div','w',f.path.slice(0,f.path.lastIndexOf('/'))):null;g.append(nm);if(pth)g.append(pth);
+  if(f.lang){nm.append(el('span','tag',f.lang.charAt(0).toUpperCase()+f.lang.slice(1)))}r.append(el('span','box'),g,el('span','small',size(f.size)));r.onclick=()=>{want[i]=!want[i];r.classList.toggle('on',want[i]);upd()};rows.push([i,r]);list.append(r)});
+ const set=(fn)=>{rows.forEach(([i,r])=>{want[i]=fn(t.files[i]);r.classList.toggle('on',want[i])});upd()};
+ const quick=el('div','row2');quick.append(btn('Tick all','',()=>set(()=>true)),btn('Tick none','',()=>set(()=>false)));
+ if(files.some((f)=>f.lang&&f.lang!=='english'))quick.append(btn('Only English','',()=>set((f)=>!f.lang||f.lang==='english')));
+ const foot=el('div','foot');foot.append(count,btn('Download','p',async()=>{if(!want.some((w,i)=>w&&!t.files[i].pad)){toast('Tick at least one file.',true);return}const ok=await act({act:'torrentadd',hash:t.hash,want});if(ok)closeSheet()}));upd();
+ openSheet([el('h2','',t.name),el('div','sub',files.length+(files.length===1?' file · ':' files · ')+size(t.size)),quick,list,foot])}
+// ---- search
+const CATS={all:'Anything',movies:'Films',tv:'TV',music:'Music',games:'Games',software:'Programs',books:'Books',anime:'Anime'};
+async function searchBox(words,cat){cat=cat||'all';const sel=el('select');for(const k in CATS){const o=el('option','',CATS[k]);o.value=k;o.selected=k===cat;sel.append(o)}sel.onchange=()=>searchBox(words,sel.value);
+ const out=el('div'),state=el('div','spin','Searching…');const r=el('div','row2');r.append(sel);openSheet([el('h2','','“'+words+'”'),r,state,out]);
+ const j=await act({act:'search',words,cat});if(!j){state.textContent='';return}const id=j.search;let tries=0;
+ const poll=async()=>{if($('#sheet').style.display==='none')return;let s;try{s=await (await fetch('search/'+encodeURIComponent(id))).json()}catch(e){state.textContent='Cannot reach the computer.';return}
+  if(s.error){state.textContent=s.error;return}
+  out.replaceChildren(...s.results.slice(0,60).map((x)=>{const b=el('button','res');b.type='button';b.append(el('div','n',x.title));
+   const bits=[x.kind==='video'?'Video':'Torrent',x.from,x.kind==='video'?(x.live?'live':dur(x.duration)):size(x.size>0?x.size:0),x.seeds>=0&&x.kind!=='video'?x.seeds+' sharing':'',x.uploader].filter(Boolean);b.append(el('div','w',bits.join(' · ')));
+   b.onclick=async()=>{const p=await act({act:'pick',id,i:x.i});if(!p)return;if(p.need==='torrent')torrentBox(p.link);else videoBox(p.link)};return b}));
+  state.textContent=s.done?(s.results.length?s.results.length+' found':'Nothing found. Try other words.'):'Searching… still waiting for '+(s.waiting||[]).join(', ');
+  if(!s.done&&++tries<90)setTimeout(poll,1500)};poll()}
+$('#find').oninput=draw;
+load();setInterval(()=>{if(!document.hidden)load()},2000);
+</script></body></html>

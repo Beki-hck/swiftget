@@ -1,0 +1,11 @@
+{
+  "name": "swiftget-tests",
+  "private": true,
+  "description": "Automatic window tests for SwiftGet (the app itself is Go; see README).",
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

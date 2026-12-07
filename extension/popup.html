@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwiftGet</title>
+<style>
+  :root {
+    --base: #191e29; --raised: #232a39; --line: #2a3142; --text: #e6eaf2;
+    --muted: #9aa4b8; --accent: #7fb8ff; --good: #6fdcbc; --warn: #e9c57f;
+  }
+  html, body { margin: 0; background: var(--base); color: var(--text); }
+  body { width: 300px; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+  header img { width: 24px; height: 24px; }
+  header h1 { margin: 0; font: 600 15px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  main { padding: 12px 16px 16px; }
+  .status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--muted); }
+  .status.on .dot { background: var(--good); }
+  .status.off .dot { background: var(--warn); }
+  .status b { display: block; font-weight: 600; }
+  .status span { color: var(--muted); }
+  label.toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; cursor: pointer; }
+  label.toggle input { appearance: none; flex: none; width: 36px; height: 20px; border-radius: 10px; background: var(--line); position: relative; cursor: pointer; margin: 0; }
+  .ready label.toggle input { transition: background .15s; }
+  .ready label.toggle input::after { transition: left .15s, background .15s; }
+  label.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+  label.toggle input:checked { background: #2d4a6e; }
+  label.toggle input:checked::after { left: 19px; background: var(--accent); }
+  label.toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  #grab { display: block; width: 100%; margin-top: 14px; height: 34px; border-radius: 6px; border: 1px solid var(--text); background: var(--text); color: var(--base); font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  #grab:disabled { opacity: .5; cursor: default; }
+  #grab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .grabmsg { margin-top: 8px; font-size: 12px; color: var(--warn); }
+  .grabmsg.ok { color: var(--good); }
+  .count { margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .count b { color: var(--text); font: 300 16px Bahnschrift, "Segoe UI", sans-serif; }
+</style>
+</head>
+<body>
+<header><img src="icons/48.png" alt=""><h1>SwiftGet</h1></header>
+<main>
+  <div class="status" id="status"><i class="dot"></i><div><b id="stTitle">Checking…</b><span id="stText"></span></div></div>
+  <label class="toggle"><span>Send Chrome downloads to SwiftGet</span><input type="checkbox" id="enabled" role="switch"></label>
+  <label class="toggle"><span>Download button on videos</span><input type="checkbox" id="videoButton" role="switch"></label>
+  <button id="grab" type="button">Grab this page</button>
+  <div class="grabmsg" id="grabMsg" hidden></div>
+  <div class="hint">Takes the text, pictures, files and tables from the page you are on. Tip: right-click any link and choose <i>Download with SwiftGet</i>.</div>
+  <div class="count">Sent to SwiftGet so far: <b id="sent">0</b></div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>
