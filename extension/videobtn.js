@@ -36,33 +36,33 @@
       :host { all: initial; }
       * { box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
       .b { position: fixed; display: none; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px;
-        border: 1px solid rgba(127,184,255,.55); border-radius: 15px; background: rgba(25,30,41,.92); color: #e6eaf2;
+        border: 1px solid rgba(168,199,255,.55); border-radius: 15px; background: rgba(17,18,20,.92); color: #efeff1;
         font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.35); line-height: 1; }
-      .b:hover { background: #232a39; border-color: #7fb8ff; }
-      .x { position: fixed; display: none; width: 24px; height: 24px; padding: 0; border: 1px solid rgba(127,184,255,.35); border-radius: 12px;
-        background: rgba(25,30,41,.92); color: #c9d1e0; font-size: 15px; line-height: 20px; text-align: center; cursor: pointer;
+      .b:hover { background: #26282d; border-color: #a8c7ff; }
+      .x { position: fixed; display: none; width: 24px; height: 24px; padding: 0; border: 1px solid rgba(168,199,255,.35); border-radius: 12px;
+        background: rgba(17,18,20,.92); color: #c9cad0; font-size: 15px; line-height: 20px; text-align: center; cursor: pointer;
         box-shadow: 0 2px 10px rgba(0,0,0,.35); }
-      .x:hover { background: #232a39; color: #fff; border-color: #7fb8ff; }
-      .b:focus-visible { outline: 2px solid #7fb8ff; outline-offset: 2px; }
+      .x:hover { background: #26282d; color: #fff; border-color: #a8c7ff; }
+      .b:focus-visible { outline: 2px solid #a8c7ff; outline-offset: 2px; }
       .b svg { width: 15px; height: 15px; flex: none; }
       .m { position: fixed; display: none; width: 280px; max-height: 360px; overflow: auto; padding: 8px;
-        background: #222938; border: 1px solid #2f3749; border-radius: 10px; color: #e6eaf2; font-size: 13px;
+        background: #18191c; border: 1px solid #34363b; border-radius: 10px; color: #efeff1; font-size: 13px;
         box-shadow: 0 8px 28px rgba(0,0,0,.45); }
       .t { font-weight: 600; padding: 4px 6px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .s { color: #8c96ab; font-size: 12px; padding: 0 6px 6px; }
+      .s { color: #8f9198; font-size: 12px; padding: 0 6px 6px; }
       .q { display: flex; justify-content: space-between; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px;
-        background: transparent; color: #e6eaf2; font-size: 13px; text-align: left; cursor: pointer; }
+        background: transparent; color: #efeff1; font-size: 13px; text-align: left; cursor: pointer; }
       .q:hover, .q:focus-visible { background: #2c3446; outline: none; }
-      .q span { color: #8c96ab; font-family: Bahnschrift, "Segoe UI", sans-serif; font-size: 12px; }
-      .q.d { box-shadow: inset 3px 0 0 #7fb8ff; }
-      .more { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; border: 0; border-top: 1px solid #2f3749;
-        border-radius: 0 0 6px 6px; background: transparent; color: #7fb8ff; font-size: 12.5px; text-align: left; cursor: pointer; }
+      .q span { color: #8f9198; font-family: Bahnschrift, "Segoe UI", sans-serif; font-size: 12px; }
+      .q.d { box-shadow: inset 3px 0 0 #a8c7ff; }
+      .more { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; border: 0; border-top: 1px solid #34363b;
+        border-radius: 0 0 6px 6px; background: transparent; color: #a8c7ff; font-size: 12.5px; text-align: left; cursor: pointer; }
       .more:hover { text-decoration: underline; }
-      .w { padding: 10px 6px; color: #8c96ab; }
+      .w { padding: 10px 6px; color: #8f9198; }
       .e { padding: 8px 6px; color: #e9c57f; }
       .ok { padding: 10px 6px; color: #6fdcbc; }
     </style>
-    <button class="b" type="button" title="Download this video with SwiftGet"><svg viewBox="0 0 16 16" fill="none" stroke="#7fb8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M3 13.5h10"/></svg>Download</button>
+    <button class="b" type="button" title="Download this video with SwiftGet"><svg viewBox="0 0 16 16" fill="none" stroke="#a8c7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M3 13.5h10"/></svg>Download</button>
     <button class="x" type="button" title="Hide the button on this video" aria-label="Hide the Download button on this video">×</button>
     <div class="m" role="menu"></div>`;
     btn = root.querySelector('.b');

@@ -182,6 +182,8 @@ func main() {
 		powered []string
 		opened  []string
 	)
+	bridge.SupportCard = "https://example.com/coffee"
+	bridge.SupportWallet = bridge.Wallet{Coin: "USDT", Network: "Tron (TRC20)", Address: "TTestOnlyDoNotSendAnything00000000", Min: "1"}
 	bridge.OpenedLinks = func(link string) { clipMu.Lock(); opened = append(opened, link); clipMu.Unlock() }
 	bridge.OpenOnPC = func(link string) error {
 		clipMu.Lock()

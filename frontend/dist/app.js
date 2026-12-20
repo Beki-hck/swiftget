@@ -354,7 +354,7 @@ function renderKinds(kc) {
       box.append(b);
     }
     const gb = el('button', 'kind grabbed'); gb.type = 'button'; gb.id = 'kGrabbed';
-    gb.append(kindIcon('grabbed'), el('span', 'kl', 'Grabbed pages'));
+    gb.append(kindIcon('grabbed'), el('span', 'kl', 'Saved pages'));
     gb.addEventListener('click', () => openGrabbed('search'));
     const hb = el('button', 'kind'); hb.type = 'button'; hb.id = 'kHistory';
     hb.append(kindIcon('history'), el('span', 'kl', 'History'));
@@ -875,7 +875,7 @@ let dlgEscape = null; // what Escape does in the open dialog (default: close it)
 function openDialog(title, bodyNodes, buttons) {
   dlgGen++;
   lastFocus = document.activeElement;
-  $('#dlg').classList.remove('wide', 'search', 'settings', 'welcome');
+  $('#dlg').classList.remove('wide', 'search', 'settings', 'welcome', 'supportbox');
   dlgEscape = null;
   $('#dlgTitle').textContent = title;
   $('#dlgBody').replaceChildren(...bodyNodes);
@@ -903,6 +903,74 @@ function closeDialog() {
 }
 function dialogError(msg) { const e = $('#dlgErr'); e.textContent = msg; e.hidden = false; }
 function ask(title, text, buttons) { openDialog(title, [el('p', '', text)], buttons); }
+
+// The cup in the top bar: shown only when a card page or a wallet is set up (bridge/support.go).
+let support = null;
+async function loadSupport() {
+  try { support = await api().Support(); } catch { support = null; }
+  $('#btnSupport').hidden = !(support && (support.card || support.qr));
+}
+const COIN_USDT = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#26a17b"/><path fill="#fff" d="M9 8h14v3.6h-5v2.3c3.7.25 6.4 1 6.400 1.900s-2.700 1.650-6.400 1.900V25h-4v-7.300c-3.700-.25-6.400-1-6.400-1.900s2.700-1.650 6.400-1.900v-2.300H9zM16 15c-3.300 0-6 .4-6 .85s2.700.85 6 .85 6-.4 6-.85S19.300 15 16 15z"/></svg>';
+const ICON_COPY = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 5.500V4A1.500 1.500 0 0 0 9 2.500H4A1.500 1.500 0 0 0 2.500 4v5A1.500 1.500 0 0 0 4 10.500h1.500"/></svg>';
+// Design "Side by side" (20 Dec): the code on the left, the details and one button on the right.
+function openSupport() {
+  const w = support.wallet;
+  const coin = () => { const s = el('span', 'supcoin'); s.innerHTML = w.coin === 'USDT' ? COIN_USDT : ''; return s; };
+  const parts = [];
+  if (support.qr) {
+    const left = el('div', 'supleft');
+    const tile = el('div', 'supqr'); tile.id = 'supQR';
+    const n = support.qrSize;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'QR code of the wallet address');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', support.qr); p.setAttribute('fill', '#111214');
+    svg.append(p); tile.append(svg);
+    if (w.coin === 'USDT') { const mid = el('span', 'supmid'); mid.append(coin()); tile.append(mid); }
+    left.append(tile, el('span', '', 'Scan with your wallet app'));
+    parts.push(left);
+  }
+  const right = el('div', 'supright');
+  const x = el('button', 'btn icon small supx'); x.type = 'button'; x.title = 'Close'; x.setAttribute('aria-label', 'Close');
+  x.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  x.addEventListener('click', closeDialog);
+  right.append(x, el('p', 'supsub', 'SwiftGet is free and has no ads. Any amount helps keep it going.'));
+  let first = null;
+  if (support.qr) {
+    const dl = el('dl', 'supinfo');
+    const row = (k, ...v) => { const d = el('dd'); d.append(...v); dl.append(el('dt', '', k), d); };
+    row('Coin', coin(), w.coin);
+    row('Network', w.network);
+    if (w.min) row('Minimum', w.min + ' ' + w.coin);
+    const a = w.address;
+    const addr = el('div', 'supaddr'); addr.id = 'supAddr';
+    addr.append(el('b', '', a.slice(0, 5)), a.slice(5, -5), el('b', '', a.slice(-5)));
+    const copy = button('', 'primary', () => call(api().CopyText(a)).then(() => {
+      label.textContent = 'Copied';
+      setTimeout(() => { label.textContent = 'Copy address'; }, 2000);
+    }));
+    copy.id = 'supCopy'; copy.innerHTML = ICON_COPY;
+    const label = el('span', '', 'Copy address');
+    copy.append(label);
+    right.append(dl, addr, copy);
+    first = copy;
+  }
+  if (support.card) {
+    const c = button(support.qr ? 'Pay by card instead' : 'Pay by card', support.qr ? '' : 'primary', () => call(api().OpenWebPage(support.card)));
+    c.id = 'supCard';
+    right.append(c);
+    first = first || c;
+  }
+  if (support.qr) right.append(el('p', 'supnote', 'Other coins or networks can be lost.'));
+  const box = el('div', 'support' + (support.qr ? '' : ' one'));
+  box.append(...parts, right);
+  openDialog('Support SwiftGet', [box], []);
+  $('#dlg').classList.add('supportbox');
+  setTimeout(() => first && first.focus({ focusVisible: false }), 0);
+}
 
 async function openAdd(prefill) {
   const ta = el('textarea');
@@ -1098,8 +1166,6 @@ async function openSettings() {
   const l2 = el('label', '', 'Connections per file (1 to 32)'); l2.htmlFor = 'setConns';
   const h2 = el('div', 'hint', '8 is a good start. More can be faster, but some sites limit it.');
   const l3 = el('label', '', 'Downloads at the same time (1 to 10)'); l3.htmlFor = 'setActive';
-  let ext = { ready: false, error: '', folder: '' };
-  try { ext = await api().ExtensionInfo(); } catch { /* older build */ }
   const ask = el('input'); ask.type = 'checkbox'; ask.checked = s.askWhere; ask.id = 'setAsk';
   const askLab = el('label', 'check'); askLab.append(ask, document.createTextNode('Ask where to save each new download'));
   const folders = { ...(s.folders || {}) };
@@ -1116,12 +1182,6 @@ async function openSettings() {
   }
   drawFolders();
   const l4 = el('label', '', 'Chrome extension');
-  const extLine = el('div', 'ext ' + (ext.ready ? 'ok' : 'bad'), ext.ready
-    ? 'Ready. With the SwiftGet extension in Chrome, downloads you start in Chrome come here.'
-    : 'Not ready: ' + (ext.error || 'SwiftGet could not open its door for the extension.'));
-  extLine.id = 'setExt';
-  const h4 = el('div', 'hint', 'To add it: open chrome://extensions, switch on Developer mode, click Load unpacked and pick '
-    + (ext.folder ? 'the folder ' + ext.folder : 'the "extension" folder next to SwiftGet') + '.');
   let vt = { ytdlp: '', ffmpeg: '', version: '', checked: '', quality: '' };
   try { vt = await api().VideoTools(); } catch { /* older build */ }
   const l5 = el('label', '', 'Videos');
@@ -1129,7 +1189,7 @@ async function openSettings() {
   vLine.id = 'setVideo';
   vLine.textContent = vt.ytdlp && vt.ffmpeg
     ? 'Ready. yt-dlp ' + (vt.version || '') + (vt.checked ? ' (last looked for an update ' + vt.checked + ')' : '') + ', ffmpeg found.'
-    : 'Not ready: ' + (!vt.ytdlp ? 'yt-dlp' : 'ffmpeg') + ' was not found. Put yt-dlp.exe in D:\\Tools\\yt-dlp and ffmpeg.exe in D:\\Tools\\ffmpeg\\bin.';
+    : 'Not ready: ' + (!vt.ytdlp ? 'yt-dlp' : 'ffmpeg') + ' was not found. Run SwiftGet-Setup.exe again: it puts it back.';
   const vRow = el('div', 'row vsetrow');
   if (vt.ytdlp) {
     const up = button('Update yt-dlp now', 'small', async () => {
@@ -1216,7 +1276,7 @@ async function openSettings() {
   const drawRecipes = async () => {
     let list = []; try { list = (await api().Recipes()) || []; } catch { /* older build */ }
     recBox.textContent = '';
-    if (!list.length) { recBox.append(el('div', 'hint', 'None yet. In the Grab box, tick "Remember these choices for <site>".')); return; }
+    if (!list.length) { recBox.append(el('div', 'hint', 'None yet. When you save a web page, tick "Remember these choices for <site>".')); return; }
     for (const r of list) {
       const row = el('div', 'rulerow rrec');
       const kinds = [r.text ? 'page text' : '', (r.kinds || []).length ? (r.kinds || []).join(', ') : '', r.tables ? 'tables' : '', r.offline ? 'offline copy' : ''].filter(Boolean).join(' · ');
@@ -1227,7 +1287,7 @@ async function openSettings() {
   };
   drawRecipes();
   const lRec = el('label', '', 'Sites with remembered choices');
-  const hRec = el('div', 'hint', 'When you grab a page from one of these sites, the ticks, formats and folder you chose come back by themselves.');
+  const hRec = el('div', 'hint', 'When you save a page from one of these sites, the ticks, formats and folder you chose come back by themselves.');
   // Phone: how long a link works, and what is shared now.
   const phMin = el('select'); phMin.id = 'setPhoneMin'; phMin.setAttribute('aria-label', 'How long a phone link works');
   for (const [v, w] of [[10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [1440, 'a day']]) {
@@ -1420,19 +1480,21 @@ async function openSettings() {
   upBtn.id = 'setUpdCheck';
   const welBtn = button('Show the welcome guide again', 'small', () => { closeDialog(); setTimeout(openWelcome, 0); });
   welBtn.id = 'setWelcome';
+  const updOn = el('input'); updOn.type = 'checkbox'; updOn.checked = !s.noUpdateCheck; updOn.id = 'setUpdAuto';
+  const updLab = el('label', 'check'); updLab.append(updOn, document.createTextNode('Look for a newer SwiftGet once a day (it asks before it installs)'));
   const upRow = el('div', 'row'); upRow.append(upBtn, welBtn);
   const pages = [
-    ['general', 'General', [l1, rowDir, h1, askLab, lF, fList, scanLab, lU, unzipLab, hU, lPw, pwBox, hPw, lC, clipLab, hC, lTr, trayLab, hTr, lUp, upLine, upRow, upOut]],
+    ['general', 'General', [l1, rowDir, h1, askLab, lF, fList, scanLab, lU, unzipLab, hU, lPw, pwBox, hPw, lC, clipLab, hC, lTr, trayLab, hTr, lUp, upLine, updLab, upRow, upOut]],
     ['sites', 'Sites and folders', [lSi, hSi, sitesBox, addSite, lRu, hRu, rulesBox, addRule, el('label', '', 'TV shows'), tvLab, lLo, hLo, loginsBox, addLogin]],
     ['downloads', 'Downloads', [l2, conns, h2, l3, active]],
     ['desktop', 'Games and desktop', [el('label', '', 'Full-screen games and films'), fullLab, hFull, el('label', '', 'Speed meter'), meterLab, hMeter, el('label', '', 'When a download is done'), doneLab, hDone, soundLab]],
-    ['grab', 'Grab', [lRec, hRec, recBox]],
+    ['grab', 'Saving pages', [lRec, hRec, recBox]],
     ['phone', 'Phone', [lRm, hRm, rmBox, lTg, hTg, tgBox, lPh, phMin, lSh, shareBox]],
     ['speed', 'Speed and times', [lS, limRow, lT, schedRow, hT]],
     ['videos', 'Videos', [l5, vLine, vRow, qLine]],
     ['torrents', 'Torrents', [lTo, hTo, lWf, rowWf, hWf]],
     ['search', 'Search', [lSr, srBtn, hSr]],
-    ['chrome', 'Chrome', [l4, extLine, h4, autoChromeLab, hAutoChrome]],
+    ['chrome', 'Chrome', [l4, chromeSteps(), autoChromeLab, hAutoChrome]],
     ['backup', 'Backup', [lB, hB, bkRow, hB2]],
   ];
   const nav = el('nav', 'setnav'); nav.setAttribute('aria-label', 'Settings pages');
@@ -1461,7 +1523,7 @@ async function openSettings() {
       try {
         await api().SetLogins(logins.map((x) => ({ host: x.host, user: x.user, pass: x.pass, keep: x.keep })));
         await api().SaveSettings({ ...s, downloadDir: dir.value, connections: c, maxActive: a, scanFiles: scan.checked, askWhere: ask.checked, folders,
-          speedLimit: Math.round(kb * 1024), scheduleOn: schedOn.checked, scheduleFrom: from.value, scheduleTo: to.value, watchClipboard: clipOn.checked, quitOnClose: !trayOn.checked,
+          speedLimit: Math.round(kb * 1024), scheduleOn: schedOn.checked, scheduleFrom: from.value, scheduleTo: to.value, watchClipboard: clipOn.checked, quitOnClose: !trayOn.checked, noUpdateCheck: !updOn.checked,
           watchFolder: wf.value.trim(),
           noAutoChrome: !autoChrome.checked, keepOnFullScreen: !fullOn.checked, showMeter: meterOn.checked, doneMessage: doneOn.checked, doneSound: soundOn.checked,
           passwords: pwBox.value.split('\n').map((x) => x.trim()).filter(Boolean), phoneMinutes: Number(phMin.value),
@@ -2111,7 +2173,7 @@ function drawTorrentBox(t, id) {
 
 // ---------- Grab from page ----------
 const KINDS = [
-  ['parts', 'Game parts'], ['text', 'Page text'], ['image', 'Pictures'], ['video', 'Videos'], ['document', 'Documents'],
+  ['text', 'Page text'], ['image', 'Pictures'], ['video', 'Videos'], ['document', 'Documents'],
   ['file', 'Other files'], ['link', 'Links'], ['table', 'Tables'],
 ];
 let g = null; // the open Grab panel: { v, tab, items:Set, tables:Set, filter, same, hideSmall, busy }
@@ -2122,25 +2184,28 @@ function loadGrabPrefs() {
 }
 function saveGrabPrefs(p) { try { localStorage.setItem('grabPrefs', JSON.stringify(p)); } catch { /* not kept */ } }
 
-function openGrabLink(prefill, go) {
+// parts: "Download all game parts"; else the whole page ("Save this page").
+function openGrabLink(prefill, go, parts) {
   const inp = el('input'); inp.type = 'text'; inp.id = 'grabLink'; inp.spellcheck = false;
-  inp.placeholder = 'https://example.com/article';
+  inp.placeholder = parts ? 'https://example.com/game-links' : 'https://example.com/article';
   inp.setAttribute('aria-label', 'Page link');
-  const lab = el('label', '', 'Paste the link of a web page.'); lab.htmlFor = 'grabLink';
-  const hint = el('div', 'hint', 'For pages you must be logged in to, or pages that build themselves while you watch, open the page in Chrome and click the SwiftGet button: Grab this page.');
-  const btns = openDialog('Grab from a web page', [lab, inp, hint], [
+  const lab = el('label', '', parts ? 'Paste the link of the page that lists the parts.' : 'Paste the link of a web page.'); lab.htmlFor = 'grabLink';
+  const hint = el('div', 'hint', parts
+    ? 'SwiftGet finds every part on the page and downloads them together, so you do not click each one. If you must be logged in to see the page, open it in Chrome and click the SwiftGet button: Download all game parts.'
+    : 'For pages you must be logged in to, or pages that build themselves while you watch, open the page in Chrome and click the SwiftGet button: Save this page.');
+  const btns = openDialog(parts ? 'Download all game parts' : 'Save a web page', [lab, inp, hint], [
     ['Cancel', ''],
-    ['Read the page', 'primary', async () => {
+    [parts ? 'Find the parts' : 'Read the page', 'primary', async () => {
       btns[1].disabled = true; btns[1].textContent = 'Reading…';
       try {
         const v = await api().GrabPage(inp.value);
         closeDialog();
-        openGrab(v);
+        openRead(v, parts);
         return true;
       } catch (e) {
         dialogError(String(e));
         return true;
-      } finally { btns[1].disabled = false; btns[1].textContent = 'Read the page'; }
+      } finally { btns[1].disabled = false; btns[1].textContent = parts ? 'Find the parts' : 'Read the page'; }
     }],
   ]);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); btns[1].click(); } });
@@ -2149,13 +2214,27 @@ function openGrabLink(prefill, go) {
   if (go && prefill) btns[1].click(); // from the one box: read it straight away
 }
 
-function openGrab(v) {
+// A page was read: show its game parts, or the page. No parts on it: say so.
+function openRead(v, parts) {
+  if (!parts || (v.sets || []).length) { openGrab(v, parts); return; }
+  const btns = openDialog('No game parts found', [
+    el('p', '', 'SwiftGet found no list of parts on "' + v.title + '".'),
+    el('p', 'muted', 'Use the page that lists the links of every part (like part01.rar, part02.rar). If you can see the parts in Chrome, click the SwiftGet button there: Download all game parts.'),
+  ], [
+    ['Close', ''],
+    ['Save this page instead', 'primary', () => { closeDialog(); openGrab(v); return true; }],
+  ]);
+  btns[1].id = 'noPartsSave';
+}
+
+// parts: only the game parts, ready to download; else the whole page.
+function openGrab(v, parts) {
   const prefs = loadGrabPrefs();
   const sets = v.sets || [];
-  g = { v, tab: sets.length ? 'parts' : 'text', items: new Set(), tables: new Set(), filter: '', same: false, hideSmall: true, busy: false, prefs,
+  g = { v, tab: parts && sets.length ? 'parts' : 'text', items: new Set(), tables: new Set(), filter: '', same: false, hideSmall: true, busy: false, prefs,
     sets: sets.map((st) => ({ ticks: new Set(st.items), folder: st.folder })) };
   v.items.forEach((it, i) => {
-    if (it.set) return; // parts of a game are downloaded from the Game parts tab
+    if (it.set) return; // parts of a game are downloaded with "Download all game parts"
     if (it.kind === 'image' ? (it.inContent && !it.small) : it.kind !== 'link') g.items.add(i);
   });
   v.tables.forEach((t, i) => g.tables.add(i));
@@ -2166,19 +2245,25 @@ function openGrab(v) {
   $('#gTitle').textContent = v.title;
   $('#gTitle').title = v.title;
   const pages = (v.pages || []).length;
-  $('#gSub').textContent = [v.host, pages > 1 ? pages + ' pages' : '', v.words ? v.words.toLocaleString() + ' words' : '',
+  $('#gSub').textContent = [v.host, pages > 1 ? pages + ' pages' : '', v.words && g.tab !== 'parts' ? v.words.toLocaleString() + ' words' : '',
     v.fromBrowser ? 'as Chrome shows it' : (v.rendered && pages <= 1 ? 'read with a hidden Chrome' : '')].filter(Boolean).join(' · ');
   $('#gSub').title = v.url;
   const note = $('#gNote');
   const notes = [];
-  if (v.thin) notes.push('This page builds itself with scripts, so SwiftGet may see only part of it. For the full page, open it in Chrome and click the SwiftGet button: Grab this page.');
+  if (v.thin) notes.push('This page builds itself with scripts, so SwiftGet may see only part of it. For the full page, open it in Chrome and click the SwiftGet button there.');
   if (g.recipe) notes.push('Using your choices for ' + g.recipe.host + '.');
   if ((v.problems || []).length) notes.push((v.problems.length === 1 ? '1 page' : v.problems.length + ' pages') + ' could not be read: ' + v.problems.join(' · '));
   note.hidden = notes.length === 0;
   note.textContent = notes.join(' ');
-  $('#gFollow').hidden = !(v.siteLinks > 0 && pages <= 1);
+  const only = g.tab === 'parts';
+  const n = sets.reduce((a, st) => a + st.items.length, 0);
+  $('#gHasParts').hidden = only || !n;
+  $('#gHasParts').firstElementChild.textContent = 'This page has ' + n + ' game parts.';
+  $('#gWhole').hidden = !only;
+  $('#gTabs').hidden = only;
+  $('#gFollow').hidden = only || !(v.siteLinks > 0 && pages <= 1);
   const gw = $('#gWatch');
-  gw.hidden = pages > 1;
+  gw.hidden = only || pages > 1;
   gw.disabled = !!v.watched;
   gw.textContent = v.watched ? 'Watched' : 'Watch for changes';
   $('#gFoot').hidden = false;
@@ -2186,7 +2271,7 @@ function openGrab(v) {
   drawGrabTabs();
   drawGrabBody();
   $('#gveil').hidden = false;
-  setTimeout(() => $('#gSave').focus(), 0);
+  setTimeout(() => (only ? $('#gPartsGo0') : $('#gSave')).focus(), 0);
 }
 
 function closeGrab() {
@@ -2203,8 +2288,7 @@ function drawGrabTabs() {
   box.textContent = '';
   for (const [k, label] of KINDS) {
     let n;
-    if (k === 'parts') { if (!(g.v.sets || []).length) continue; n = ''; }
-    else if (k === 'text') n = g.v.blocks.length ? '' : null;
+    if (k === 'text') n = g.v.blocks.length ? '' : null;
     else if (k === 'table') n = g.v.tables.length;
     else n = itemsOf(k).length;
     if (n === 0 || n === null) { if (k !== 'text') continue; }
@@ -2214,8 +2298,7 @@ function drawGrabTabs() {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', g.tab === k);
     b.append(document.createTextNode(label));
-    if (k === 'parts') b.append(el('b', '', g.v.sets.reduce((a, st) => a + st.items.length, 0)));
-    else if (k !== 'text') {
+    if (k !== 'text') {
       const picked = k === 'table' ? g.tables.size : itemsOf(k).filter(([, i]) => g.items.has(i)).length;
       b.append(el('b', '', picked + '/' + n));
     }
@@ -2441,6 +2524,7 @@ function showPartsResult(st, n, folder, noChrome) {
   $('#gTabs').textContent = '';
   $('#gBar').hidden = true;
   $('#gFoot').hidden = true;
+  $('#gWhole').hidden = true;
   $('#gFollow').hidden = true;
   const body = $('#gBody');
   body.textContent = '';
@@ -2631,7 +2715,7 @@ function drawGrabOpts() {
   box.append(el('span', 'glab', 'Also'), off);
   if (g.v.host) {
     const rl = el('label', 'check');
-    rl.title = 'The next page you grab from this site starts with the same ticks, formats and folder';
+    rl.title = 'The next page you save from this site starts with the same ticks, formats and folder';
     const rc = check(!!g.keepRecipe, (on) => { g.keepRecipe = on; }, 'Remember these choices for ' + g.v.host);
     rc.id = 'gfRecipe';
     rl.append(rc, document.createTextNode('Remember these choices for ' + g.v.host));
@@ -2685,13 +2769,14 @@ async function doGrabSave() {
     toast(String(e));
     if (g) { g.saving = false; drawGrabTabs(); drawGrabBody(); $('#gFoot').hidden = false; }
   } finally {
-    if (g) { g.busy = false; g.saving = false; $('#gSave').textContent = 'Grab'; $('#gCancel').disabled = false; }
+    if (g) { g.busy = false; g.saving = false; $('#gSave').textContent = 'Save'; $('#gCancel').disabled = false; }
   }
 }
 
 // While saving: what is being made and how far it is, with a Stop button.
 function showSaving(id) {
   g.saving = true;
+  $('#gHasParts').hidden = true;
   $('#gTabs').textContent = '';
   $('#gBar').hidden = true;
   $('#gFoot').hidden = true;
@@ -2766,6 +2851,7 @@ function showGrabResult(r) {
 function openFollow() {
   if (!g || g.busy) return;
   g.tab = 'follow';
+  $('#gHasParts').hidden = true;
   $('#gTabs').textContent = '';
   $('#gBar').hidden = true;
   $('#gFoot').hidden = true;
@@ -2802,7 +2888,7 @@ function openFollow() {
   }
   if (g.v.canRender) box.append(el('p', 'muted small', 'Pages that build themselves with scripts are opened in a hidden Chrome first (a little slower).'));
   const end = el('div', 'gend');
-  const back = button('Back', '', () => { g.tab = 'text'; $('#gFoot').hidden = false; $('#gFollow').hidden = false; drawGrabTabs(); drawGrabBody(); });
+  const back = button('Back', '', () => { g.tab = 'text'; $('#gFoot').hidden = false; $('#gFollow').hidden = false; $('#gHasParts').hidden = !(g.v.sets || []).length; drawGrabTabs(); drawGrabBody(); });
   back.id = 'gFollowBack';
   const go = button('Start', 'primary', () => startFollow(Number(max.value), underBox ? underBox.checked : false));
   go.id = 'gFollowStart';
@@ -2920,7 +3006,7 @@ async function refreshGrabbedBadge() {
   b.hidden = !n;
   b.textContent = String(n);
   $('#moreDot').hidden = !n;
-  $('#btnGrabbed').title = n ? (n === 1 ? '1 watched page changed' : n + ' watched pages changed') : 'Search everything you grabbed, and pages you watch for changes';
+  $('#btnGrabbed').title = n ? (n === 1 ? '1 watched page changed' : n + ' watched pages changed') : 'Search the pages you saved, and pages you watch for changes';
 }
 
 function openGrabbed(tab) {
@@ -2941,7 +3027,7 @@ function openGrabbed(tab) {
     else if (grabbedTab === 'watched') drawWatched(body, draw);
     else drawRecipes(body);
   };
-  openDialog('Grabbed', [tabs, body], [['Close', 'primary']]);
+  openDialog('Saved pages', [tabs, body], [['Close', 'primary']]);
   $('#dlg').classList.add('wide');
   draw();
 }
@@ -2960,7 +3046,7 @@ function marked(text, marks) {
 }
 
 function drawSearch(body) {
-  const q = el('input'); q.type = 'search'; q.id = 'gsQuery'; q.placeholder = 'Words to find in everything you grabbed'; q.spellcheck = false;
+  const q = el('input'); q.type = 'search'; q.id = 'gsQuery'; q.placeholder = 'Words to find in the pages you saved'; q.spellcheck = false;
   q.setAttribute('aria-label', 'Search');
   const out = el('div', 'grlist'); out.id = 'gsResults';
   let tm = 0;
@@ -2969,10 +3055,10 @@ function drawSearch(body) {
     const list = words ? await api().SearchGrabbed(words) : await api().GrabbedList();
     out.textContent = '';
     if (!list.length) {
-      out.append(el('p', 'muted', words ? 'Nothing you grabbed has all of these words.' : 'Nothing grabbed yet. Pages you save with Grab page show up here, and you can search their words.'));
+      out.append(el('p', 'muted', words ? 'No saved page has all of these words.' : 'Nothing saved yet. Web pages you save show up here, and you can search their words.'));
       return;
     }
-    out.append(el('div', 'muted grcount', words ? (list.length === 1 ? '1 page found' : list.length + ' pages found') : 'Everything you grabbed, newest first'));
+    out.append(el('div', 'muted grcount', words ? (list.length === 1 ? '1 page found' : list.length + ' pages found') : 'Every page you saved, newest first'));
     for (const h of list) {
       const row = el('div', 'grrow gsr');
       const t = el('div', 'grtitle', h.title || h.url);
@@ -3008,7 +3094,7 @@ async function drawWatched(body, redraw) {
   const out = el('div', 'grlist'); out.id = 'wpList';
   body.append(out);
   if (!list.length) {
-    out.append(el('p', 'muted', 'No pages watched yet. Grab a page and click "Watch for changes": SwiftGet looks at it now and then and shows here what is new. Nothing pops up.'));
+    out.append(el('p', 'muted', 'No pages watched yet. Open More > Save a web page and click "Watch for changes": SwiftGet looks at it now and then and shows here what is new. Nothing pops up.'));
     return;
   }
   for (const w of list) {
@@ -3052,7 +3138,7 @@ async function drawRecipes(body) {
   const out = el('div', 'grlist'); out.id = 'rList';
   body.append(out);
   if (!list.length) {
-    out.append(el('p', 'muted', 'No site choices yet. In the Grab box, tick "Remember these choices for this site": the next page you grab from that site starts with the same ticks, formats and folder.'));
+    out.append(el('p', 'muted', 'No site choices yet. When you save a web page, tick "Remember these choices for this site": the next page you save from that site starts with the same ticks, formats and folder.'));
     return;
   }
   for (const r of list) {
@@ -3160,7 +3246,7 @@ function render() {
   watchParts();
 }
 
-// The "More" menu (Search, Grab a page, Grabbed pages, Resume all).
+// The "More" menu (Search, Download all game parts, Save a web page, Saved pages, Resume all).
 function setupMore() {
   const m = $('#moreMenu'), b = $('#btnMore');
   const close = () => { m.hidden = true; b.setAttribute('aria-expanded', 'false'); };
@@ -3181,7 +3267,7 @@ function omniChoices(t) {
   const many = t.includes('\n') || /\s/.test(t) && t.split(/\s+/).every(looksLikeLink);
   if (looksLikeLink(t) || many) {
     const out = [['Download ' + (many ? 'these links' : 'this link'), 'add']];
-    if (!many && /^https?:\/\//i.test(t) && !looksTorrent(t)) out.push(['Grab this page (text, pictures, files)', 'grab']);
+    if (!many && /^https?:\/\//i.test(t) && !looksTorrent(t)) out.push(['Download all game parts', 'parts'], ['Save this page (text, pictures, files)', 'grab']);
     out.push(['Search for it', 'search']);
     return out;
   }
@@ -3190,7 +3276,7 @@ function omniChoices(t) {
 function omniGo(t, how) {
   t = t.trim();
   if (!t) { openAdd(); return; }
-  if (how === 'grab') { openGrabLink(t, true); return; }
+  if (how === 'grab' || how === 'parts') { openGrabLink(t, true, how === 'parts'); return; }
   if (how === 'search') { openSearch(t); return; }
   const one = !t.includes('\n') && !/\s/.test(t);
   if (one && looksTorrent(t)) { openTorrent(t); return; }
@@ -3231,6 +3317,9 @@ function looksLikeLink(t) { return /^(https?:\/\/|ftp:\/\/|magnet:\?)/i.test((t 
 function init() {
   $('#btnAdd').addEventListener('click', () => openAdd());
   $('#btnGrab').addEventListener('click', () => openGrabLink());
+  $('#btnParts').addEventListener('click', () => openGrabLink('', false, true));
+  $('#gShowParts').addEventListener('click', () => { if (g && !g.busy) openGrab(g.v, true); });
+  $('#gWhole').addEventListener('click', () => { if (g && !g.busy) openGrab(g.v); });
   $('#gClose').addEventListener('click', closeGrab);
   $('#gFollow').addEventListener('click', openFollow);
   $('#gWatch').addEventListener('click', async () => {
@@ -3238,7 +3327,7 @@ function init() {
     try {
       await api().WatchPage(g.v.id, 24);
       $('#gWatch').textContent = 'Watched'; $('#gWatch').disabled = true;
-      toast('SwiftGet will look at this page once a day. See what changed in Grabbed > Watched pages.');
+      toast('SwiftGet will look at this page once a day. See what changed in Saved pages > Watched pages.');
     } catch (e) { toast(String(e)); }
   });
   $('#btnGrabbed').addEventListener('click', () => openGrabbed());
@@ -3254,12 +3343,15 @@ function init() {
   $('#btnPauseAll').addEventListener('click', () => api().PauseAll());
   $('#btnResumeAll').addEventListener('click', () => api().ResumeAll());
   $('#btnSettings').addEventListener('click', () => call(openSettings()));
+  $('#btnSupport').addEventListener('click', openSupport);
+  loadSupport();
   $('#btnWhenDone').addEventListener('click', openWhenDone);
   drawWhenDone();
   setupMore();
   setupOmni();
   $('#clipGo').addEventListener('click', () => call(takeClip()));
   $('#clipNo').addEventListener('click', hideClip);
+  setupUpdates();
   document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
     filter = c.dataset.f; setChip(); renderQueue(); renderDetail();
   }));
@@ -3298,7 +3390,7 @@ function init() {
   document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('#dropHint').hidden = true; });
   setupListMenu();
   setupReorder();
-  // Speed modes were taken out (the user sets a limit himself): one left on from before goes back to full speed.
+  // Speed modes were taken out: one left on from before goes back to full speed.
   setTimeout(() => { if (snap.speedMode) call(api().SetSpeedMode('')); }, 1500);
   document.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -3310,9 +3402,9 @@ function init() {
 
   window.runtime.EventsOn('snapshot', (s) => { setSnap(s); render(); selfTestCheck(); maybeAsk(); checkWhenDone(); });
   window.runtime.EventsOn('clip', (link) => showClip(link));
-  // The Chrome extension sent a page ("Grab this page"): show what is on it.
+  // The Chrome extension sent a page ("Save this page" / "Download all game parts"): show what is on it.
   window.runtime.EventsOn('grab', (id) => {
-    api().GetGrab(id).then((v) => { if (dlgOpen) closeDialog(); openGrab(v); }, (e) => toast(String(e)));
+    api().GetGrab(id).then((v) => { if (dlgOpen) closeDialog(); openRead(v, v.mode === 'parts'); }, (e) => toast(String(e)));
   });
   // "More choices" under the SwiftGet button on a video in Chrome: the full video box.
   window.runtime.EventsOn('video', (link) => { if (dlgOpen) closeDialog(); openVideo(link, true); });
@@ -3875,10 +3967,85 @@ function openHistory() {
   run();
 }
 
+// ---------- Adding SwiftGet to Chrome (welcome guide, Settings > Chrome) ----------
+// Three steps with a small drawing of Chrome's page, and a line that says when
+// Chrome is connected (it looks every second while it is on the screen).
+function chromeSteps() {
+  const box = el('div', 'csteps');
+  const line = el('div', 'ext'); line.id = 'extLive'; line.setAttribute('role', 'status');
+  const pic = el('div', 'cpic'); pic.setAttribute('aria-hidden', 'true');
+  const n = (x) => el('i', 'cnum', x);
+  const bar = el('div', 'cbar'); bar.append(n('1'), el('span', 'curl', 'chrome://extensions'));
+  const top = el('div', 'ctop'); const dev = el('span', 'cdev', 'Developer mode'); dev.append(el('span', 'csw')); dev.prepend(n('2'));
+  top.append(el('span', 'ctitle', 'Extensions'), dev);
+  const low = el('div', 'clow'); const load = el('span', 'cload'); load.append(n('3'), el('span', 'cbtn', 'Load unpacked'));
+  low.append(load, el('span', 'cbtn dim', 'Pack extension'), el('span', 'cbtn dim', 'Update'));
+  pic.append(bar, top, low);
+  const ol = el('ol', 'cslist');
+  const li = (parts, btn) => {
+    const x = el('li'); const t = el('div', 'cstext');
+    for (const p of parts) t.append(typeof p === 'string' ? document.createTextNode(p) : p);
+    x.append(t); if (btn) x.append(btn); ol.append(x);
+  };
+  const b = (t) => el('b', '', t);
+  const b1 = button('Copy the address and open Chrome', 'small primary', () => call(api().OpenChromeExtensions()).then(() => toast('Copied. In Chrome, press Ctrl+V and then Enter.')));
+  b1.id = 'wCopyExt';
+  li(['Press this button. In the Chrome window that opens, press ', b('Ctrl+V'), ', then ', b('Enter'), '.'], b1);
+  li(['Switch on ', b('Developer mode'), ', at the top right, and leave it on.']);
+  const b3 = button('Copy the folder\'s address', 'small', async () => {
+    const e = await api().ExtensionInfo();
+    if (!e.folder) { toast('The extension folder is missing. Run SwiftGet-Setup.exe again.'); return; }
+    call(api().CopyText(e.folder)).then(() => toast('Copied. In the "Folder" box, press Ctrl+V.'));
+  });
+  b3.id = 'wCopyFolder';
+  li(['Press this button, then click ', b('Load unpacked'), ' in Chrome. In the ', b('Folder'), ' box at the bottom, press ', b('Ctrl+V'), ' and click ', b('Select Folder'), '.'], b3);
+  const where = el('div', 'hint cwhere');
+  const openBtn = button('Show the folder', 'small', () => call(api().OpenExtensionFolder()));
+  openBtn.id = 'wOpenExt';
+  box.append(line, pic, ol, where);
+  const look = async () => {
+    let e; try { e = await api().ExtensionInfo(); } catch { return; }
+    where.replaceChildren(document.createTextNode(e.folder ? 'The folder: ' + e.folder + ' ' : 'The extension folder is missing. Run SwiftGet-Setup.exe again. '));
+    if (e.folder) where.append(openBtn);
+    const done = e.connected && !e.old;
+    box.classList.toggle('done', done);
+    line.className = 'ext ' + (done ? 'ok' : e.old || !e.ready ? 'bad' : '');
+    line.textContent = !e.ready ? 'Not ready: ' + (e.error || 'SwiftGet could not open its door for the extension.')
+      : done ? 'Connected. SwiftGet is in Chrome (extension ' + e.version + ').'
+        : e.old ? 'Chrome still uses an older SwiftGet extension (' + e.version + '; the newest is ' + e.newest + '). Open chrome://extensions and press the round Reload arrow on SwiftGet. If that does not help, press Remove there and do the steps below again.'
+          : 'Not connected yet. This line changes by itself when it works.';
+  };
+  look();
+  const t = setInterval(() => { if (box.isConnected) look(); else clearInterval(t); }, 1000);
+  return box;
+}
+
+// A newer SwiftGet: looked for once a day (Settings > General), shown as a
+// quiet bar. Nothing is installed before "Update now".
+async function lookForUpdate() {
+  let s; try { s = await api().GetSettings(); } catch { return; }
+  if (s.noUpdateCheck || !$('#updBar').hidden) return;
+  if (Date.now() - Number(localStorage.getItem('updLooked') || 0) < 20 * 3600 * 1000) return;
+  let u; try { u = await api().CheckUpdate(); } catch { return; } // no internet: next time
+  localStorage.setItem('updLooked', String(Date.now()));
+  if (!u.on || !u.newer || localStorage.getItem('updLater') === u.latest) return;
+  $('#updText').textContent = 'SwiftGet ' + u.latest + ' is out.' + (u.notes ? ' ' + u.notes : '');
+  $('#updBar').dataset.version = u.latest;
+  $('#updBar').hidden = false;
+}
+function setupUpdates() {
+  $('#updNo').addEventListener('click', () => { localStorage.setItem('updLater', $('#updBar').dataset.version); $('#updBar').hidden = true; });
+  $('#updGo').addEventListener('click', async () => {
+    const b = $('#updGo'); b.disabled = true; b.textContent = 'Downloading the update…';
+    try { await api().InstallUpdate(); b.textContent = 'Closing to update…'; } catch (e) { b.disabled = false; b.textContent = 'Update now'; toast(String(e)); }
+  });
+  setTimeout(lookForUpdate, 15000);
+  setInterval(lookForUpdate, 3600 * 1000);
+}
+
 // ---------- Welcome guide (first start; Settings > General shows it again) ----------
 async function openWelcome() {
   let s = {}; try { s = await api().GetSettings(); } catch { /* ignore */ }
-  let ext = {}; try { ext = await api().ExtensionInfo(); } catch { /* ignore */ }
   const step = (title, nodes) => { const sec = el('section', 'wstep'); sec.append(el('h3', '', title), ...nodes); return sec; };
   const dirLine = el('div', 'wdir', s.downloadDir || '');
   dirLine.id = 'wDir';
@@ -3893,25 +4060,16 @@ async function openWelcome() {
     el('p', '', 'Your downloads are saved here, sorted into Videos, Music, Pictures, Documents, Programs and more:'),
     dirLine, chg,
   ]);
-  const ol = el('ol', 'wlist');
-  for (const t of ['Open Chrome and type chrome://extensions in the address bar (the button below copies it for you), then press Enter.',
-    'Switch on "Developer mode" (top right).',
-    'Click "Load unpacked" and pick the extension folder (the button below opens it, so you can see where it is).',
-    'Done: downloads you start in Chrome now come to SwiftGet, and videos get a Download button when you point at them.']) ol.append(el('li', '', t));
-  const copyBtn = button('Copy chrome://extensions', 'small', () => call(api().CopyText('chrome://extensions')).then(() => toast('Copied. Paste it into Chrome\'s address bar.')));
-  copyBtn.id = 'wCopyExt';
-  const openBtn = button('Open the extension folder', 'small', () => call(api().OpenExtensionFolder()));
-  openBtn.id = 'wOpenExt';
-  const extRow = el('div', 'row'); extRow.append(copyBtn, openBtn);
   const s2 = step('Add SwiftGet to Chrome', [
-    el('p', '', 'This is optional, but it is the easiest way: Chrome hands every download to SwiftGet by itself.'),
-    ol, extRow, el('div', 'hint', ext.folder ? 'The extension folder: ' + ext.folder : 'The extension folder is next to SwiftGet.exe.'),
+    el('p', '', 'This is optional, but it is the easiest way to use SwiftGet: Chrome hands it every download by itself, and videos get a Download button.'),
+    chromeSteps(),
   ]);
   const tips = el('ul', 'wlist');
-  for (const t of ['Add: paste one link, or many (one per line). Magnet links and video links work too.',
-    'Grab page: save a page\'s text, pictures, videos and tables in one go.',
-    'Search: find videos and torrents without opening a browser.',
-    'Full / Browse / Slow under the speed graph: Browse leaves room for web pages, Slow leaves a lot.']) tips.append(el('li', '', t));
+  for (const t of ['Paste a link in the box at the top. For many links at once, press Add and put one on each line. Video and magnet links work too.',
+    'A game in many parts? Paste the link of the page that lists them and choose "Download all game parts".',
+    'To keep a web page, paste its link and choose "Save this page": text, pictures, videos and tables in one go.',
+    'Type words instead of a link to search for videos and torrents.',
+    'Closing the window keeps downloads running: SwiftGet stays next to the clock. Right-click its icon there to quit.']) tips.append(el('li', '', t));
   const s3 = step('You are ready', [tips, el('p', 'muted', 'You can see this guide again in Settings > General.')]);
   const steps = [s1, s2, s3];
   const dots = el('div', 'wdots');

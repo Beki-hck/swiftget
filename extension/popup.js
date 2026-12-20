@@ -16,7 +16,7 @@ function show(s) {
     $('stText').textContent = 'Files you download in Chrome go to SwiftGet.';
   }
   $('enabled').checked = s.enabled;
-  $('grab').disabled = !s.running;
+  $('grab').disabled = $('parts').disabled = !s.running;
   $('sent').textContent = s.sent;
   requestAnimationFrame(() => document.body.classList.add('ready')); // slide only when clicked, not on opening
 }
@@ -27,22 +27,21 @@ function refresh() {
 
 $('enabled').addEventListener('change', async (e) => {
   await chrome.storage.local.set({ enabled: e.target.checked });
-  chrome.storage.local.get({ videoButton: true }).then((p) => { $('videoButton').checked = p.videoButton; });
-$('videoButton').addEventListener('change', (e) => chrome.storage.local.set({ videoButton: e.target.checked }));
-
-refresh();
+  refresh();
 });
 
-$('grab').addEventListener('click', () => {
-  $('grab').disabled = true;
+function sendPage(mode) {
+  $('grab').disabled = $('parts').disabled = true;
   const m = $('grabMsg');
   m.hidden = false; m.className = 'grabmsg'; m.textContent = 'Sending the page to SwiftGet…';
-  chrome.runtime.sendMessage({ type: 'grab' }, (r) => {
-    $('grab').disabled = false;
-    if (r && r.ok) { m.className = 'grabmsg ok'; m.textContent = 'Done. Choose what to keep in the SwiftGet window.'; }
+  chrome.runtime.sendMessage({ type: 'grab', mode }, (r) => {
+    $('grab').disabled = $('parts').disabled = false;
+    if (r && r.ok) { m.className = 'grabmsg ok'; m.textContent = 'Done. ' + (mode ? 'Go on' : 'Choose what to keep') + ' in the SwiftGet window.'; }
     else m.textContent = (r && r.error) || 'Something went wrong.';
   });
-});
+}
+$('grab').addEventListener('click', () => sendPage(''));
+$('parts').addEventListener('click', () => sendPage('parts'));
 
 chrome.storage.local.get({ videoButton: true }).then((p) => { $('videoButton').checked = p.videoButton; });
 $('videoButton').addEventListener('change', (e) => chrome.storage.local.set({ videoButton: e.target.checked }));

@@ -2,6 +2,7 @@ package grab
 
 import (
 	"net/url"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -90,6 +91,19 @@ func (p *Page) markHostsAndSets() {
 				if k := kindOf("https://x/" + url.PathEscape(u.Fragment)); k != ItemLink {
 					it.Kind = k
 				}
+			}
+			// https://datanodes.to/i4x8ay6lkttw: the name is only in the link's text.
+			if t := strings.TrimSpace(it.Text); it.Kind == ItemLink && path.Ext(it.Name) == "" && t != "" && !strings.ContainsAny(t, " /\\\t\n") {
+				_, _, part := partOf(t)
+				if k := kindOf("https://x/" + url.PathEscape(t)); part || k != ItemLink {
+					it.Name, it.Kind = t, k
+				}
+			}
+		}
+		// game.7z.001, game.r00: files, though ".001" is not a known type.
+		if it.Kind == ItemLink {
+			if _, _, part := partOf(it.Name); part {
+				it.Kind = ItemFile
 			}
 		}
 		if it.Kind == ItemLink || it.Kind == ItemImage {

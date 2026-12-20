@@ -28,22 +28,18 @@ jobs:
       - name: Build SwiftGet.exe
         run: go build -tags desktop,production -trimpath -ldflags "-w -s -H windowsgui" -o build\SwiftGet.exe .
 
-      - name: Build SwiftGet-Setup.exe
+      - name: Build SwiftGet-Setup.exe (with yt-dlp and FFmpeg, checked by fingerprint)
         shell: pwsh
-        run: |
-          Copy-Item build\SwiftGet.exe cmd\setup\payload\SwiftGet.exe -Force
-          Copy-Item -Recurse extension cmd\setup\payload\extension
-          $v = (Select-String -Path main.go -Pattern 'const version = "(.+)"').Matches[0].Groups[1].Value
-          Set-Content -Path cmd\setup\payload\version.txt -Value $v -Encoding ascii
-          go build -trimpath -ldflags "-w -s -H windowsgui" -o build\SwiftGet-Setup.exe .\cmd\setup
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: ./build-setup.ps1
 
-      - name: Pack the Chrome extension and list fingerprints
+      - name: Try the setup program (install, video tools, uninstall)
+        shell: pwsh
+        run: ./check-setup.ps1 -Folder "$env:RUNNER_TEMP\setup-check"
+
+      - name: List fingerprints
         shell: pwsh
         run: |
-          Compress-Archive -Path extension\* -DestinationPath build\SwiftGet-Chrome-extension.zip
-          Copy-Item LICENSE, THIRD_PARTY_NOTICES.txt build\
-          Get-FileHash build\SwiftGet-Setup.exe, build\SwiftGet.exe, build\SwiftGet-Chrome-extension.zip -Algorithm SHA256 |
+          Get-FileHash build\SwiftGet.zip, build\SwiftGet-Setup.exe -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content build\SHA256SUMS.txt -Encoding ascii
           Get-Content build\SHA256SUMS.txt
@@ -52,12 +48,9 @@ jobs:
         with:
           name: SwiftGet
           path: |
+            build/SwiftGet.zip
             build/SwiftGet-Setup.exe
-            build/SwiftGet.exe
-            build/SwiftGet-Chrome-extension.zip
             build/SHA256SUMS.txt
-            build/LICENSE
-            build/THIRD_PARTY_NOTICES.txt
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -77,6 +70,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           {
+            echo "**Download SwiftGet.zip**, open it and run SwiftGet-Setup.exe. (SwiftGet-Setup.exe below is the same program without the zip.)"
+            echo
             echo "Built by GitHub from this code. File fingerprints (SHA-256):"
             echo '```'
             cat out/SHA256SUMS.txt

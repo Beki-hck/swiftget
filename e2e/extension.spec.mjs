@@ -10,16 +10,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { testExtension } from './extcopy.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HARNESS = path.join(ROOT, 'build', 'uiharness.exe');
 const SITE_EXE = path.join(ROOT, 'build', 'testsite.exe');
-const EXT = path.join(ROOT, 'extension');
+let EXT; // the test copy (extcopy.mjs)
 const OUT = path.join(ROOT, 'test-output');
 const EXT_ID = 'fcjiocjnfcpjningeabidaiokhbeilch'; // fixed by the key in manifest.json
-const PORT = 8765;
-const UI = 7792;
-const CATCH = 7791;
+const PORT = Number(process.env.SWIFTGET_PORT_SITE); // chosen in playwright.config
+const UI = Number(process.env.SWIFTGET_PORT_EXT_UI);
+const CATCH = Number(process.env.SWIFTGET_PORT_CATCH);
 const SITE = `http://127.0.0.1:${PORT}`;
 
 let site, work, app, ctx, sw, ui, web;
@@ -88,6 +89,7 @@ test.beforeAll(async () => {
   for (const f of [HARNESS, SITE_EXE]) if (!fs.existsSync(f)) throw new Error('Build first: missing ' + f);
   work = path.join(OUT, 'ext-' + Date.now());
   fs.mkdirSync(path.join(work, 'data'), { recursive: true });
+  EXT = testExtension(work, CATCH);
   fs.writeFileSync(path.join(work, 'data', 'settings.json'), JSON.stringify({
     downloadDir: path.join(work, 'dl'), connections: 8, maxActive: 3, scanFiles: false, askWhere: false, welcomed: true,
   }));
@@ -161,8 +163,8 @@ test('Settings says the extension can reach SwiftGet, and how to add it', async 
   await ui.bringToFront();
   await ui.click('#btnSettings');
   await ui.click('#sp-chrome');
-  await expect(ui.locator('#setExt')).toContainText('Ready.');
-  await expect(ui.locator('#dlgBody')).toContainText('Load unpacked');
+  await expect(ui.locator('#extLive')).toContainText('Connected. SwiftGet is in Chrome', { timeout: 40000 });
+  await expect(ui.locator('.cslist')).toBeHidden(); // nothing left to do
   await ui.screenshot({ path: path.join(OUT, 'ext-4-settings.png') });
   await ui.keyboard.press('Escape');
   await expect(ui.locator('#veil')).toBeHidden();
@@ -204,7 +206,7 @@ test('a web page cannot send downloads to SwiftGet by itself', async () => {
       try {
         const r = await fetch(`http://127.0.0.1:${port}${p}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: 'http://127.0.0.1:8765/file/1024/evil.bin' }),
+          body: JSON.stringify({ url: `http://127.0.0.1:${PORT}/file/1024/evil.bin` }),
         });
         out.push(r.status);
       } catch { out.push('blocked'); }
@@ -241,7 +243,7 @@ test('with "Ask where to save" on, a download from Chrome opens the Save box fir
   });
 });
 
-test('"Grab this page" sends the page as Chrome shows it (built by scripts) to the Grab box', async () => {
+test('"Save this page" sends the page as Chrome shows it (built by scripts) to the Grab box', async () => {
   await web.goto(`${SITE}/js-page`);
   await expect(web.locator('body')).toContainText('Built by JavaScript');
   // Click the real button in the popup (it once did nothing at all), with the
@@ -268,6 +270,26 @@ test('"Grab this page" sends the page as Chrome shows it (built by scripts) to t
   await expect(row('js-made.pdf').locator('.qs.done')).toBeVisible({ timeout: 60000 });
   expect(await sha(path.join(folder, 'Documents', 'js-made.pdf'))).toBe(await siteSha(4096));
   expect(fs.readFileSync(path.join(folder, 'Sources.csv'), 'utf8')).toContain(`${SITE}/js-page`);
+  await web.goto(`${SITE}/page`);
+});
+
+// The same button row has "Download all game parts": the window opens on the parts only.
+test('"Download all game parts" in Chrome opens the list of parts in SwiftGet', async () => {
+  await web.goto(`${SITE}/paste/#secret-key`);
+  await expect(web.locator('a[href*="/host/"]').first()).toBeVisible();
+  const p = await popup();
+  await expect(p.locator('#parts')).toBeEnabled();
+  for (const b of ['#parts', '#grab']) expect(await p.locator(b).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await p.locator('body').screenshot({ path: path.join(OUT, 'ext-6b-popup.png') });
+  await web.bringToFront();
+  await p.locator('#parts').click();
+  await expect(p.locator('#grabMsg')).toContainText('Done.', { timeout: 20000 });
+  await p.close();
+  await ui.bringToFront();
+  await expect(ui.locator('#gParts')).toBeVisible({ timeout: 15000 });
+  await expect(ui.locator('#gTabs')).toBeHidden();
+  await ui.keyboard.press('Escape');
+  await expect(ui.locator('#gveil')).toBeHidden();
   await web.goto(`${SITE}/page`);
 });
 
@@ -309,11 +331,11 @@ test('Refresh link: open the page again in Chrome, click the download, and the o
 
 test('Game parts: all parts of a game download without clicking each page', async () => {
   await ui.bringToFront();
-  await ui.click('#btnMore'); await ui.click('#btnGrab');
+  await ui.click('#btnMore'); await ui.click('#btnParts');
   await ui.fill('#grabLink', `${SITE}/paste/?check=1#secret-key`);
   await ui.locator('#grabLink').press('Enter');
   await expect(ui.locator('#gveil')).toBeVisible({ timeout: 60000 });
-  await expect(ui.locator('#gTabs button.on')).toContainText('Game parts');
+  await expect(ui.locator('#gParts')).toBeVisible();
   const set = ui.locator('.gset').first();
   await expect(set.locator('.gname').first()).toHaveText('Tea Quest');
   await expect(set).toContainText('4 parts + 3 extras on localhost');
@@ -381,7 +403,7 @@ test('Game parts: a button SwiftGet does not know is shown once, then remembered
   await sw.evaluate(() => chrome.storage.local.set({ testAskAfter: 3000 }));
   await sw.evaluate(() => chrome.storage.local.remove('learned'));
   await ui.bringToFront();
-  await ui.click('#btnMore'); await ui.click('#btnGrab');
+  await ui.click('#btnMore'); await ui.click('#btnParts');
   await ui.fill('#grabLink', `${SITE}/paste/?teach=1#secret-key`);
   await ui.locator('#grabLink').press('Enter');
   await expect(ui.locator('#gveil')).toBeVisible({ timeout: 60000 });

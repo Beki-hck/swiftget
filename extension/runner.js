@@ -5,9 +5,8 @@
 // a person can do (a CAPTCHA), it asks you. The download itself is caught by
 // the background part, which hands the real link to SwiftGet.
 //
-// It learns sites (user request, 7 Dec: "adapt to sites"): when it cannot find the
-// button on a page, it asks you once to click it in Chrome. The buttons pressed
-// on the way to a file that really came are remembered for that site (in the
+// It learns sites: when it cannot find the button on a page, it asks you once
+// to click it in Chrome. The buttons pressed on the way to a file that really came are remembered for that site (in the
 // extension's own storage), so the next page of that site goes by itself.
 (() => {
   if (window.__swiftgetRunner) return;

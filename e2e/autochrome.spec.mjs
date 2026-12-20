@@ -7,14 +7,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { testExtension } from './extcopy.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HARNESS = path.join(ROOT, 'build', 'uiharness.exe');
 const SITE_EXE = path.join(ROOT, 'build', 'testsite.exe');
-const EXT = path.join(ROOT, 'extension');
+let EXT; // the test copy (extcopy.mjs)
 const OUT = path.join(ROOT, 'test-output');
-const PORT = 8765;
-const UI = 7793;
+const PORT = Number(process.env.SWIFTGET_PORT_SITE); // chosen in playwright.config
+const UI = Number(process.env.SWIFTGET_PORT_AUTO_UI);
 const CATCH = 7794;
 const CDP = 7795;
 const SITE = `http://127.0.0.1:${PORT}`;
@@ -55,6 +56,7 @@ test.beforeAll(async () => {
   closeAlias();
   work = path.join(OUT, 'auto-' + Date.now());
   fs.mkdirSync(path.join(work, 'data'), { recursive: true });
+  EXT = testExtension(work, CATCH);
   fs.writeFileSync(path.join(work, 'data', 'settings.json'), JSON.stringify({
     downloadDir: path.join(work, 'dl'), connections: 8, maxActive: 3, scanFiles: false, askWhere: false, welcomed: true,
   }));
@@ -103,10 +105,10 @@ test('Chrome closed: SwiftGet starts it without a window and every game part dow
   await ui.screenshot({ path: path.join(OUT, 'auto-1-setting.png') });
   await ui.keyboard.press('Escape');
 
-  await ui.click('#btnMore'); await ui.click('#btnGrab');
+  await ui.click('#btnMore'); await ui.click('#btnParts');
   await ui.fill('#grabLink', `${SITE}/paste/#secret-key`);
   await ui.locator('#grabLink').press('Enter');
-  await expect(ui.locator('#gTabs button.on')).toContainText('Game parts', { timeout: 60000 });
+  await expect(ui.locator('#gParts')).toBeVisible({ timeout: 60000 });
   const set = ui.locator('.gset').first();
   await set.locator('#gPartsEnglish').click();
   const folder = path.join(work, 'Tea Quest');
@@ -140,7 +142,10 @@ test('Chrome closed: SwiftGet starts it without a window and every game part dow
   }
   // Every host tab closed again; still never a window you would see.
   await expect.poll(async () => (await sw.evaluate(() => chrome.tabs.query({}))).map((t) => t.url).filter((u) => /\/host\/|\/ad/.test(u)), { timeout: 15000 }).toEqual([]);
-  expect(await sw.evaluate(() => chrome.windows.getAll().then((ws) => ws.map((w) => w.state)))).toEqual(['minimized']);
+  // (and our "working" tab was not taken for an ad and closed).
+  await sleep(4000);
+  expect(await sw.evaluate(() => chrome.windows.getAll({ populate: true })
+    .then((ws) => ws.map((w) => w.state + ':' + w.tabs.some((t) => t.url.endsWith('/working.html')))))).toEqual(['minimized:true']);
   await ui.screenshot({ path: path.join(OUT, 'auto-2-parts-done.png') });
   await cdp.close().catch(() => {});
 });

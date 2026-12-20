@@ -5,8 +5,8 @@
 <title>SwiftGet</title>
 <style>
   :root {
-    --base: #191e29; --raised: #232a39; --line: #2a3142; --text: #e6eaf2;
-    --muted: #9aa4b8; --accent: #7fb8ff; --good: #6fdcbc; --warn: #e9c57f;
+    --base: #111214; --raised: #202125; --line: #34363b; --text: #efeff1;
+    --muted: #8f9198; --accent: #a8c7ff; --good: #8fdcc0; --warn: #e6cc8f;
   }
   html, body { margin: 0; background: var(--base); color: var(--text); }
   body { width: 300px; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
@@ -25,13 +25,16 @@
   .ready label.toggle input { transition: background .15s; }
   .ready label.toggle input::after { transition: left .15s, background .15s; }
   label.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
-  label.toggle input:checked { background: #2d4a6e; }
+  label.toggle input:checked { background: #33415c; }
   label.toggle input:checked::after { left: 19px; background: var(--accent); }
   label.toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hint { color: var(--muted); font-size: 12px; margin-top: 12px; }
-  #grab { display: block; width: 100%; margin-top: 14px; height: 34px; border-radius: 6px; border: 1px solid var(--text); background: var(--text); color: var(--base); font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
-  #grab:disabled { opacity: .5; cursor: default; }
-  #grab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #grab, #parts { display: block; width: 100%; margin-top: 8px; height: 34px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #0b1220; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  #parts { margin-top: 14px; }
+  #grab { background: transparent; border-color: var(--line); color: var(--text); }
+  #grab:hover { background: var(--raised); }
+  #grab:disabled, #parts:disabled { opacity: .5; cursor: default; }
+  #grab:focus-visible, #parts:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .grabmsg { margin-top: 8px; font-size: 12px; color: var(--warn); }
   .grabmsg.ok { color: var(--good); }
   .count { margin-top: 12px; color: var(--muted); font-size: 12px; }
@@ -44,9 +47,10 @@
   <div class="status" id="status"><i class="dot"></i><div><b id="stTitle">Checking…</b><span id="stText"></span></div></div>
   <label class="toggle"><span>Send Chrome downloads to SwiftGet</span><input type="checkbox" id="enabled" role="switch"></label>
   <label class="toggle"><span>Download button on videos</span><input type="checkbox" id="videoButton" role="switch"></label>
-  <button id="grab" type="button">Grab this page</button>
+  <button id="parts" type="button">Download all game parts</button>
+  <button id="grab" type="button">Save this page</button>
   <div class="grabmsg" id="grabMsg" hidden></div>
-  <div class="hint">Takes the text, pictures, files and tables from the page you are on. Tip: right-click any link and choose <i>Download with SwiftGet</i>.</div>
+  <div class="hint"><b>Game parts:</b> finds every part listed on the page you are on. <b>Save this page:</b> keeps its text, pictures, files and tables. Tip: right-click any link and choose <i>Download with SwiftGet</i>.</div>
   <div class="count">Sent to SwiftGet so far: <b id="sent">0</b></div>
 </main>
 <script src="popup.js"></script>

@@ -120,11 +120,13 @@ var OpenWhenDone = func(a *App, id string) { _ = a.OpenFile(id) }
 // SetOpenWhenDone: the right-click menu's "Open when done".
 func (a *App) SetOpenWhenDone(id string, on bool) { a.m.SetOpenWhenDone(id, on) }
 
-// StartDesk looks at the desktop every DeskEvery until stop is called.
+// StartDesk looks at the desktop every DeskEvery until stop is called (stop
+// waits for the last look to end, at most 2 seconds).
 func StartDesk(a *App, d Desk) (stop func()) {
-	quit := make(chan struct{})
+	quit, ended := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	go func() {
+		defer close(ended)
 		t := time.NewTicker(DeskEvery)
 		defer t.Stop()
 		var dw doneWatch
@@ -174,7 +176,13 @@ func StartDesk(a *App, d Desk) (stop func()) {
 			}
 		}
 	}()
-	return func() { once.Do(func() { close(quit) }) }
+	return func() {
+		once.Do(func() { close(quit) })
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // HideMeter switches the speed meter off (its right-click menu).

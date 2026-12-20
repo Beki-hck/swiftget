@@ -35,9 +35,10 @@ func TestKeepAwakeReal(t *testing.T) {
 func TestKeepAwakeWhileDownloading(t *testing.T) {
 	var mu sync.Mutex
 	var calls []bool
-	old, oldEvery := KeepAwake, DeskEvery
+	old, oldEvery, oldFull := KeepAwake, DeskEvery, FullScreenNow
+	FullScreenNow = func() bool { return false } // a film on the real screen would make the download wait
 	KeepAwake, DeskEvery = func(on bool) { mu.Lock(); calls = append(calls, on); mu.Unlock() }, 20*time.Millisecond
-	defer func() { KeepAwake, DeskEvery = old, oldEvery }()
+	defer func() { KeepAwake, DeskEvery, FullScreenNow = old, oldEvery, oldFull }()
 	data := bytes.Repeat([]byte("x"), 1<<20)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1048576")
@@ -50,13 +51,13 @@ func TestKeepAwakeWhileDownloading(t *testing.T) {
 	defer site.Close()
 	a, m := newTestApp(t)
 	stop := StartDesk(a, Desk{})
+	defer stop()
 	if _, err := m.AddWith(engine.AddOptions{URL: site.URL + "/game.part01.rar"}); err != nil {
 		t.Fatal(err)
 	}
 	got := func() string { mu.Lock(); defer mu.Unlock(); b, _ := json.Marshal(calls); return string(b) }
 	waitTrue(t, "awake while downloading", func() bool { return got() == "[true]" })
 	waitTrue(t, "let go when done", func() bool { return got() == "[true,false]" })
-	stop()
 }
 
 // "Open on PC": the next link opens in Chrome on the computer instead of

@@ -1,0 +1,28 @@
+SwiftGet - a fast, free download manager for Windows
+
+
+TO INSTALL
+
+1. Double-click SwiftGet-Setup.exe.
+
+2. Windows may show a blue box: "Windows protected your PC".
+   It shows this for every new program whose maker has not bought a signing
+   certificate. Click "More info", then "Run anyway".
+
+3. Click Install, then Start SwiftGet.
+
+
+TO ADD SWIFTGET TO CHROME
+
+When SwiftGet starts for the first time, a short guide shows you how.
+You do it once, in three steps. To see the steps again later:
+Settings (the gear), then Chrome.
+
+
+TO REMOVE IT
+
+Windows Settings > Apps > Installed apps > SwiftGet > Uninstall.
+Your downloaded files stay.
+
+
+SwiftGet is free software (GNU GPL v3).

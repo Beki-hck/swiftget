@@ -1,11 +1,12 @@
-// mkappicon draws SwiftGet's logo (the owner's swallow: white on slate blue)
+// mkappicon draws SwiftGet's logo ("Streams": three lines joining into one
+// download arrow, light blue on graphite)
 // and writes:
 //
 //	tray/swiftget.ico            the icon by the clock and of the window
 //	rsrc_windows_amd64.syso      the icon inside SwiftGet.exe (Explorer, taskbar)
 //	cmd/setup/rsrc_windows_amd64.syso   the same for SwiftGet-Setup.exe
 //	extension/icons/*.png        the Chrome extension's icons
-//	design/swiftget-bot.png      512 px Telegram bot picture (only when design/swallow-picture.webp is there)
+//	design/swiftget-bot.png      512 px Telegram bot picture
 //	test-output/icon-256.png     to look at
 //
 // Run: go run ./cmd/mkappicon
@@ -20,28 +21,30 @@ import (
 	"log"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-
-	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 )
 
 var (
-	slate = color.NRGBA{0x41, 0x57, 0x75, 0xff} // the blue of the owner's picture
-	white = color.NRGBA{0xff, 0xff, 0xff, 0xff}
+	graphite = color.NRGBA{0x20, 0x21, 0x25, 0xff} // the window's raised panels
+	edge     = color.NRGBA{0x3d, 0x40, 0x46, 0xff} // a thin rim, so the tile shows on a dark taskbar
+	ice      = color.NRGBA{0xa8, 0xc7, 0xff, 0xff} // the window's accent
 )
 
-// Bird is the outline of the swallow in the owner's picture
-// (design/swallow-picture.webp), redrawn with smooth curves, in the
-// picture's own pixels (1200 x 1920).
-const Bird = "M262 661 C300 645 345 640 380 650 C395 640 400 610 430 580 C540 490 870 500 1075 652 C950 632 760 640 600 735 C600 790 640 832 741 856 C880 905 1000 990 1086 1087 C980 1000 830 910 682 914 C660 960 700 1060 950 1322 C800 1220 620 1000 528 925 C480 1000 520 1300 588 1446 C420 1290 285 1080 295 880 C298 820 315 775 334 757 C318 715 300 690 262 661Z"
+// Streams is the logo's lines in a 64 unit box, drawn with a round pen
+// strokeWidth wide. The same lines are in frontend/dist/index.html and
+// bridge/remote.html (a test checks this).
+const (
+	Streams     = "M32 8 L32 55 M12 8 L12 13 C12 27 32 25 32 39 M52 8 L52 13 C52 27 32 25 32 39 M18.5 42.5 L32 56 L45.5 42.5"
+	strokeWidth = 6.6
+)
 
 type pt struct{ x, y float64 }
 
-// parsePath reads an SVG path of absolute M, L, C and Z commands into
-// polygons (curves cut into short straight pieces).
+// parsePath reads an SVG path of absolute M, L, C and Z commands into lines
+// of points (curves cut into short straight pieces).
 func parsePath(d string) [][]pt {
 	f := strings.FieldsFunc(d, func(r rune) bool { return r == ' ' || r == ',' })
 	var toks []string
@@ -105,19 +108,35 @@ func parsePath(d string) [][]pt {
 	return polys
 }
 
-// bird places the swallow in the box x, y, size (it fills a 64 unit box
-// the same way as in design/logos.html).
-func bird(x, y, size float64) [][]pt {
+// streams is the logo in the box x, y, size: every short piece of its lines
+// as a pill shape. paint fills what is inside any of them, so they join.
+func streams(x, y, size float64) [][]pt {
 	k := size / 64
+	r := strokeWidth / 2 * k
 	var out [][]pt
-	for _, poly := range parsePath(Bird) {
-		var q []pt
-		for _, p := range poly {
-			q = append(q, pt{x + ((p.x-250)*.0625+4)*k, y + ((p.y-500)*.0625+2)*k})
+	for _, line := range parsePath(Streams) {
+		for i := 1; i < len(line); i++ {
+			a := pt{x + line[i-1].x*k, y + line[i-1].y*k}
+			b := pt{x + line[i].x*k, y + line[i].y*k}
+			out = append(out, pill(a, b, r))
 		}
-		out = append(out, q)
 	}
 	return out
+}
+
+// pill is a straight line from a to b drawn with a round pen of radius r.
+func pill(a, b pt, r float64) []pt {
+	dir := math.Atan2(b.y-a.y, b.x-a.x)
+	var p []pt
+	for k := 0; k <= 24; k++ {
+		t := dir - math.Pi/2 + math.Pi*float64(k)/24
+		p = append(p, pt{b.x + r*math.Cos(t), b.y + r*math.Sin(t)})
+	}
+	for k := 0; k <= 24; k++ {
+		t := dir + math.Pi/2 + math.Pi*float64(k)/24
+		p = append(p, pt{a.x + r*math.Cos(t), a.y + r*math.Sin(t)})
+	}
+	return p
 }
 
 // roundRect is a rounded square as a polygon.
@@ -136,6 +155,12 @@ func roundRect(x, y, w, h, r float64) []pt {
 	return p
 }
 
+// cross is where a row crosses the side of a shape, and which way that side goes.
+type cross struct {
+	x    float64
+	turn int
+}
+
 type layer struct {
 	polys [][]pt
 	c     color.NRGBA
@@ -143,6 +168,7 @@ type layer struct {
 
 // paint fills the layers in order into a size x size picture. Coordinates are
 // in pixels; edges are smoothed (16 rows per pixel, exact across a row).
+// Shapes of one layer that lie over each other count as one shape.
 func paint(size int, layers []layer) *image.NRGBA {
 	const ss = 16
 	n := size
@@ -153,18 +179,26 @@ func paint(size int, layers []layer) *image.NRGBA {
 		for py := 0; py < n; py++ {
 			for sy := 0; sy < ss; sy++ {
 				y := float64(py) + (float64(sy)+.5)/ss
-				var xs []float64
+				var xs []cross
 				for _, poly := range l.polys {
 					for i := range poly {
 						a, b := poly[i], poly[(i+1)%len(poly)]
 						if (a.y <= y) != (b.y <= y) {
-							xs = append(xs, a.x+(y-a.y)/(b.y-a.y)*(b.x-a.x))
+							turn := 1
+							if a.y > b.y {
+								turn = -1
+							}
+							xs = append(xs, cross{a.x + (y-a.y)/(b.y-a.y)*(b.x-a.x), turn})
 						}
 					}
 				}
-				sort.Float64s(xs)
-				for i := 0; i+1 < len(xs); i += 2 { // even-odd
-					x0, x1 := math.Max(xs[i], 0), math.Min(xs[i+1], float64(n))
+				sort.Slice(xs, func(i, j int) bool { return xs[i].x < xs[j].x })
+				in := 0
+				for i := 0; i+1 < len(xs); i++ {
+					if in += xs[i].turn; in == 0 { // outside every shape
+						continue
+					}
+					x0, x1 := math.Max(xs[i].x, 0), math.Min(xs[i+1].x, float64(n))
 					for px := int(x0); px < n && float64(px) < x1; px++ {
 						lo, hi := math.Max(x0, float64(px)), math.Min(x1, float64(px+1))
 						if hi > lo {
@@ -194,54 +228,32 @@ func paint(size int, layers []layer) *image.NRGBA {
 	return img
 }
 
-// tile is the app icon: the white swallow on a slate-blue rounded square.
-// Small icons get a bigger bird (less room around it) so it stays clear.
+// tile is the app icon: the light blue lines on a rounded graphite square.
+// Small icons get a bigger logo (less room around it) so it stays clear.
 func tile(size int) *image.NRGBA {
 	s := float64(size)
-	pad := .11
+	pad := .1
 	if size <= 24 {
-		pad = .02
+		pad = .03
 	} else if size <= 48 {
-		pad = .06
+		pad = .07
 	}
+	rim := math.Max(s/64, .75)
 	return paint(size, []layer{
-		{[][]pt{roundRect(0, 0, s, s, s*15/64)}, slate},
-		{bird(s*pad, s*pad, s*(1-2*pad)), white},
+		{[][]pt{roundRect(0, 0, s, s, s*15/64)}, edge},
+		{[][]pt{roundRect(rim, rim, s-2*rim, s-2*rim, s*15/64-rim)}, graphite},
+		{streams(s*pad, s*pad, s*(1-2*pad)), ice},
 	})
 }
 
-// botPicture is the Telegram bot's picture: the owner's picture itself, cut to
-// a square around the bird (Telegram shows it as a circle).
-// botSource is the picture it is cut from; it is not part of the public code,
-// so without it the bot picture is simply not made.
-const botSource = "design/swallow-picture.webp"
-
+// botPicture is the Telegram bot's picture: a full graphite square (Telegram
+// cuts it to a circle), with the logo well inside that circle.
 func botPicture(size int) *image.NRGBA {
-	f, err := os.Open(botSource)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer f.Close()
-	src, _, err := image.Decode(f)
-	if err != nil {
-		log.Fatal(err)
-	}
-	// A square canvas in the picture's own blue (taken from inside the
-	// picture, away from its edges), with the picture in the middle, roomy
-	// enough that the wing and tail tips stay inside Telegram's circle.
-	const cx, cy, side = 674, 977, 1360
-	bg := color.NRGBAModel.Convert(src.At(40, 40)).(color.NRGBA)
-	canvas := image.NewNRGBA(image.Rect(0, 0, side, side))
-	for i := 0; i < len(canvas.Pix); i += 4 {
-		copy(canvas.Pix[i:], []byte{bg.R, bg.G, bg.B, 255})
-	}
-	b := src.Bounds()
-	inner := image.Rect(b.Min.X+8, b.Min.Y+8, b.Max.X-8, b.Max.Y-8) // skip the picture's border
-	at := image.Pt(side/2-cx, side/2-cy)
-	xdraw.Copy(canvas, inner.Min.Add(at), src, inner, xdraw.Src, nil)
-	out := image.NewNRGBA(image.Rect(0, 0, size, size))
-	xdraw.CatmullRom.Scale(out, out.Bounds(), canvas, canvas.Bounds(), xdraw.Src, nil)
-	return out
+	s := float64(size)
+	return paint(size, []layer{
+		{[][]pt{{{0, 0}, {s, 0}, {s, s}, {0, s}}}, graphite},
+		{streams(s*.2, s*.2, s*.6), ice},
+	})
 }
 
 // dib is an icon picture in the old format (all Windows versions read it).
@@ -271,6 +283,19 @@ func writePNG(path string, img image.Image) {
 	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// appVersion reads SwiftGet's version from main.go.
+func appVersion(mainGo string) string {
+	b, err := os.ReadFile(mainGo)
+	if err != nil {
+		log.Fatal(err)
+	}
+	m := regexp.MustCompile(`const version = "(.+)"`).FindSubmatch(b)
+	if m == nil {
+		log.Fatal("no version in " + mainGo)
+	}
+	return string(m[1])
 }
 
 func main() {
@@ -305,8 +330,12 @@ func main() {
 	if err := os.WriteFile("tray/swiftget.ico", out.Bytes(), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	res := syso(out.Bytes())
-	for _, p := range []string{"rsrc_windows_amd64.syso", "cmd/setup/rsrc_windows_amd64.syso"} {
+	v := appVersion("main.go")
+	for p, res := range map[string][]byte{
+		"rsrc_windows_amd64.syso": syso(out.Bytes(), resource{16, 1, versionInfo(v, "SwiftGet download manager", "SwiftGet.exe")}),
+		"cmd/setup/rsrc_windows_amd64.syso": syso(out.Bytes(), resource{16, 1, versionInfo(v, "SwiftGet setup", "SwiftGet-Setup.exe")},
+			resource{24, 1, []byte(setupManifest)}),
+	} {
 		if err := os.WriteFile(p, res, 0o644); err != nil {
 			log.Fatal(err)
 		}
@@ -314,9 +343,8 @@ func main() {
 	for _, s := range []int{16, 32, 48, 128} {
 		writePNG("extension/icons/"+strconv.Itoa(s)+".png", tile(s))
 	}
-	if _, err := os.Stat(botSource); err == nil {
-		writePNG("design/swiftget-bot.png", botPicture(512))
-	}
+	_ = os.MkdirAll("design", 0o755)
+	writePNG("design/swiftget-bot.png", botPicture(512))
 	_ = os.MkdirAll("test-output", 0o755)
 	writePNG("test-output/icon-256.png", tile(256))
 }

@@ -77,7 +77,7 @@ func makeShow(dir string) error {
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 			return err
 		}
-		tmp := out + ".tmp.webm"
+		tmp := fmt.Sprintf("%s.%d.tmp.webm", out, os.Getpid())
 		b, err := exec.Command(FFmpeg, "-hide_banner", "-loglevel", "error", "-y",
 			"-f", "lavfi", "-i", fmt.Sprintf("%s=duration=30:size=320x240:rate=25", d.src),
 			"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=%d:duration=30", 440+i*110),
@@ -86,7 +86,7 @@ func makeShow(dir string) error {
 		if err != nil {
 			return fmt.Errorf("ffmpeg: %v %s", err, b)
 		}
-		if err := os.Rename(tmp, out); err != nil {
+		if err := inPlace(tmp, out); err != nil {
 			return err
 		}
 	}
@@ -129,7 +129,8 @@ func fill(path string, size int64) error {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(filepath.ToSlash(path)))
 	r := rand.New(rand.NewSource(int64(h.Sum64())))
-	f, err := os.Create(path)
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
+	f, err := os.Create(tmp)
 	if err != nil {
 		return err
 	}
@@ -137,7 +138,10 @@ func fill(path string, size int64) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return inPlace(tmp, path)
 }
 
 // MakeTorrents makes the files, their torrents, and starts the sharer (once).

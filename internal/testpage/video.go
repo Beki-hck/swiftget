@@ -56,6 +56,19 @@ func VideoHits() map[string]int {
 	return out
 }
 
+// inPlace moves a finished file to where it belongs. Several test programs run
+// at the same time and may make the same file: the one that is there stays.
+func inPlace(tmp, out string) error {
+	err := os.Rename(tmp, out)
+	if err != nil {
+		if _, e := os.Stat(out); e == nil {
+			_ = os.Remove(tmp)
+			return nil
+		}
+	}
+	return err
+}
+
 // MakeMedia makes the video files (once).
 func MakeMedia() error {
 	mediaOnce.Do(func() {
@@ -63,6 +76,12 @@ func MakeMedia() error {
 			mediaErr = err
 			return
 		}
+		own, err := os.MkdirTemp(MediaDir, "making-") // this program's own folder, then inPlace
+		if err != nil {
+			mediaErr = err
+			return
+		}
+		defer os.RemoveAll(own)
 		jobs := [][]string{
 			{"v240.mp4", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x240:rate=25", "-c:v", "libx264", "-b:v", "150k", "-pix_fmt", "yuv420p", "-movflags", "+faststart"},
 			{"v480.mp4", "-f", "lavfi", "-i", "testsrc2=duration=6:size=640x480:rate=25", "-c:v", "libx264", "-b:v", "2500k", "-pix_fmt", "yuv420p", "-movflags", "+faststart"},
@@ -74,25 +93,39 @@ func MakeMedia() error {
 				continue
 			}
 			args := append([]string{"-hide_banner", "-loglevel", "error", "-y"}, j[1:]...)
-			if b, err := exec.Command(FFmpeg, append(args, out)...).CombinedOutput(); err != nil {
+			tmp := filepath.Join(own, j[0])
+			if b, err := exec.Command(FFmpeg, append(args, tmp)...).CombinedOutput(); err != nil {
 				mediaErr = fmt.Errorf("ffmpeg: %v %s", err, b)
+				return
+			}
+			if mediaErr = inPlace(tmp, out); mediaErr != nil {
 				return
 			}
 		}
 		if _, err := os.Stat(filepath.Join(MediaDir, "both.mp4")); err != nil {
 			b, err := exec.Command(FFmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", filepath.Join(MediaDir, "v240.mp4"),
-				"-i", filepath.Join(MediaDir, "a.m4a"), "-c", "copy", "-movflags", "+faststart", filepath.Join(MediaDir, "both.mp4")).CombinedOutput()
+				"-i", filepath.Join(MediaDir, "a.m4a"), "-c", "copy", "-movflags", "+faststart", filepath.Join(own, "both.mp4")).CombinedOutput()
 			if err != nil {
 				mediaErr = fmt.Errorf("ffmpeg both: %v %s", err, b)
+				return
+			}
+			if mediaErr = inPlace(filepath.Join(own, "both.mp4"), filepath.Join(MediaDir, "both.mp4")); mediaErr != nil {
 				return
 			}
 		}
 		if _, err := os.Stat(filepath.Join(MediaDir, "Black-Tea.m3u8")); err != nil {
 			b, err := exec.Command(FFmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", filepath.Join(MediaDir, "v240.mp4"),
 				"-i", filepath.Join(MediaDir, "a.m4a"), "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",
-				"-hls_segment_filename", filepath.Join(MediaDir, "seg%d.ts"), filepath.Join(MediaDir, "Black-Tea.m3u8")).CombinedOutput()
+				"-hls_segment_filename", filepath.Join(own, "seg%d.ts"), filepath.Join(own, "Black-Tea.m3u8")).CombinedOutput()
 			if err != nil {
 				mediaErr = fmt.Errorf("ffmpeg hls: %v %s", err, b)
+				return
+			}
+			segs, _ := filepath.Glob(filepath.Join(own, "seg*.ts"))
+			for _, f := range append(segs, filepath.Join(own, "Black-Tea.m3u8")) { // the list last: it says "all there"
+				if mediaErr = inPlace(f, filepath.Join(MediaDir, filepath.Base(f))); mediaErr != nil {
+					return
+				}
 			}
 		}
 	})

@@ -6887,13 +6887,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
+Programs that come with SwiftGet-Setup.exe
+==============================================================================
+Two separate programs, unchanged, are put in the "tools" folder. SwiftGet runs
+them as they are; they keep their own licences:
+- yt-dlp 2026.12.12 (https://github.com/yt-dlp/yt-dlp): its own code is under The
+  Unlicense (public domain). The .exe also holds parts under other licences, some
+  of them GNU GPL 3:
+  https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt
+- FFmpeg 7.1, "essentials" build by Gyan Doshi: GNU GPL version 3 (the same text
+  as the file LICENSE). Source code: https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+  The build and its libraries:
+  https://github.com/GyanD/codexffmpeg/releases/tag/7.1
+
+==============================================================================
 Programs SwiftGet uses but does not include
 ==============================================================================
 SwiftGet runs these as separate programs when they are on the computer. They are
 not part of SwiftGet and keep their own licences:
-- yt-dlp (https://github.com/yt-dlp/yt-dlp): The Unlicense (public domain).
-- FFmpeg (https://ffmpeg.org): LGPL 2.1 or GPL 2/3, depending on the build.
-  Its source code is at https://ffmpeg.org/download.html.
 - 7-Zip (https://www.7-zip.org): GNU LGPL with the unRAR restriction.
 - Google Chrome or Microsoft Edge, Microsoft Edge WebView2, Python, VLC: their
   makers' own licences.

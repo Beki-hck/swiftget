@@ -7,7 +7,6 @@ package installer
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -16,7 +15,11 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"swiftget/internal/drive"
+	"swiftget/internal/proc"
 )
 
 // Place says where things go (the tests use a temp folder and another registry key).
@@ -30,12 +33,16 @@ type Place struct {
 // UninstallKey is where Windows looks for installed programs (for this user only: no admin needed).
 const UninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\SwiftGet`
 
-// Default is the usual place: D:\Programs\SwiftGet when D: exists, else
-// the user's own programs folder on C:.
+// Default is the usual place: D:\Programs\SwiftGet when D: is a disk with
+// more room than C:, else the user's own programs folder on C:.
 func Default() Place {
 	dir := `D:\Programs\SwiftGet`
-	if _, err := os.Stat(`D:\`); err != nil {
+	if !drive.PreferD() {
 		dir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "SwiftGet")
+	}
+	if t := os.Getenv("SWIFTGET_SETUP_TEST"); t != "" { // the checks: everything inside one folder
+		return Place{Dir: filepath.Join(t, "SwiftGet"), StartMenu: filepath.Join(t, "Start"), Desktop: filepath.Join(t, "Desktop"),
+			RegKey: `Software\SwiftGetTest\Uninstall\SetupCheck`}
 	}
 	home, _ := os.UserHomeDir()
 	return Place{
@@ -49,7 +56,7 @@ func Default() Place {
 // Exe is the installed SwiftGet.exe.
 func (p Place) Exe() string { return filepath.Join(p.Dir, "SwiftGet.exe") }
 
-// Uninstaller is the copy of the setup program kept for Uninstall.
+// Uninstaller is the small program kept for Uninstall.
 func (p Place) Uninstaller() string { return filepath.Join(p.Dir, "Uninstall SwiftGet.exe") }
 
 // Installed says which version is installed there ("" = none).
@@ -74,12 +81,12 @@ func (p Place) InstalledDir() string {
 	return v
 }
 
-// Install copies the program (exe = SwiftGet.exe's bytes) and the setup
-// program itself (self = its path, kept for Uninstall), makes the icons and
+// Install copies the program (exe = SwiftGet.exe's bytes) and the
+// uninstaller (un = its bytes), makes the icons and
 // the "Installed apps" entry. A running SwiftGet.exe is moved aside (Windows
 // allows renaming a running program); it is removed next time.
-func Install(p Place, exe []byte, self, version string) error {
-	if len(exe) < 1024 {
+func Install(p Place, exe, un []byte, version string) error {
+	if len(exe) < 1024 || len(un) < 1024 {
 		return errors.New("the setup program is broken (SwiftGet is missing inside it)")
 	}
 	if err := os.MkdirAll(p.Dir, 0o755); err != nil {
@@ -101,10 +108,8 @@ func Install(p Place, exe []byte, self, version string) error {
 	if err := writeFile(target, exe); err != nil {
 		return err
 	}
-	if self != "" && !strings.EqualFold(filepath.Clean(self), filepath.Clean(p.Uninstaller())) {
-		if err := copyFile(self, p.Uninstaller()); err != nil {
-			return err
-		}
+	if err := writeFile(p.Uninstaller(), un); err != nil {
+		return err
 	}
 	for _, dir := range []string{p.StartMenu, p.Desktop} {
 		if dir != "" {
@@ -118,10 +123,6 @@ func Install(p Place, exe []byte, self, version string) error {
 		return fmt.Errorf("could not add SwiftGet to Installed apps: %w", err)
 	}
 	defer k.Close()
-	size := uint32(len(exe) / 1024)
-	if fi, err := os.Stat(p.Uninstaller()); err == nil {
-		size += uint32(fi.Size() / 1024)
-	}
 	for name, v := range map[string]string{
 		"DisplayName":          "SwiftGet",
 		"DisplayVersion":       version,
@@ -135,7 +136,6 @@ func Install(p Place, exe []byte, self, version string) error {
 			return err
 		}
 	}
-	_ = k.SetDWordValue("EstimatedSize", size)
 	_ = k.SetDWordValue("NoModify", 1)
 	_ = k.SetDWordValue("NoRepair", 1)
 	return nil
@@ -145,25 +145,35 @@ func Install(p Place, exe []byte, self, version string) error {
 // settings and downloads stay. The uninstaller cannot delete itself while it
 // runs, so a short hidden command removes it (and the folder) a moment later.
 func Uninstall(p Place, running string) error {
+	if err := CloseRunning(p); err != nil {
+		return err
+	}
 	for _, dir := range []string{p.StartMenu, p.Desktop} {
 		if dir != "" {
 			_ = os.Remove(filepath.Join(dir, "SwiftGet.lnk"))
 		}
 	}
 	if err := os.Remove(p.Exe()); err != nil && !os.IsNotExist(err) {
-		return errors.New("SwiftGet is still open. Close it (right-click its icon by the clock > Quit) and try again.")
+		return errStillOpen
 	}
 	olds, _ := filepath.Glob(filepath.Join(p.Dir, "*.old"))
 	for _, o := range olds {
 		_ = os.Remove(o)
 	}
-	_ = os.RemoveAll(filepath.Join(p.Dir, "extension"))
+	for _, f := range []string{"extension", "tools", "LICENSE", "THIRD_PARTY_NOTICES.txt"} {
+		_ = os.RemoveAll(filepath.Join(p.Dir, f))
+	}
 	_ = registry.DeleteKey(registry.CURRENT_USER, p.RegKey)
 	un := p.Uninstaller()
 	if running != "" && strings.EqualFold(filepath.Clean(running), filepath.Clean(un)) {
-		// Deleted after this program ends (ping = a 2-second wait).
-		cmd := exec.Command("cmd.exe", "/c", fmt.Sprintf(`ping 127.0.0.1 -n 3 >nul & del /f /q "%s" & rmdir "%s"`, un, p.Dir))
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		// Deleted after this program ends: tried every second for 10 minutes, as
+		// its last box ("SwiftGet was removed") may stay open for a while.
+		// The whole line is given as it is: Go would put \ before the quotes,
+		// which cmd.exe does not understand (the uninstaller used to stay behind).
+		cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"))
+		cmd.Dir = os.TempDir() // a folder in use cannot be removed
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000,
+			CmdLine: fmt.Sprintf(`cmd.exe /d /s /c "for /l %%i in (1,1,600) do @(ping 127.0.0.1 -n 2 >nul & del /f /q "%s" & if not exist "%s" (rmdir "%s" & exit))"`, un, un, p.Dir)}
 		return cmd.Start()
 	}
 	_ = os.Remove(un)
@@ -199,19 +209,6 @@ func writeFile(path string, b []byte) error {
 	return nil
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	b, err := io.ReadAll(in)
-	if err != nil {
-		return err
-	}
-	return writeFile(to, b)
-}
-
 // CopyTree writes the files under root of fsys into dest (the Chrome
 // extension folder). Old files there are replaced; the folder is made fresh.
 func CopyTree(fsys fs.FS, root, dest string) error {
@@ -234,6 +231,62 @@ func CopyTree(fsys fs.FS, root, dest string) error {
 		}
 		return os.WriteFile(target, b, 0o644)
 	})
+}
+
+// CloseRunning closes the SwiftGet that runs from p's folder, the safe way (it
+// saves its list first), so the old one does not go on running after an
+// update. Downloads carry on when SwiftGet starts again.
+func CloseRunning(p Place) error {
+	pids := runningFrom(p.Exe())
+	if len(pids) == 0 {
+		return nil
+	}
+	if err := exec.Command(p.Exe(), "/quit").Start(); err != nil {
+		return errStillOpen
+	}
+	for end := time.Now().Add(CloseWait); ; time.Sleep(200 * time.Millisecond) {
+		left := 0
+		for _, pid := range runningFrom(p.Exe()) {
+			for _, old := range pids {
+				if pid == old {
+					left++
+				}
+			}
+		}
+		if left == 0 {
+			return nil
+		}
+		if time.Now().After(end) {
+			return errStillOpen
+		}
+	}
+}
+
+// CloseWait is how long a closing SwiftGet gets (it ends by itself within 20 s).
+var CloseWait = 40 * time.Second
+
+var errStillOpen = errors.New("SwiftGet is still open. Close it (right-click its icon by the clock > Quit) and try again.")
+
+// runningFrom lists the programs running from exactly this file.
+func runningFrom(exe string) []uint32 {
+	var out []uint32
+	for _, e := range proc.List() {
+		if !strings.EqualFold(e.Name, filepath.Base(exe)) {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.PID)
+		if err != nil {
+			continue
+		}
+		buf := make([]uint16, 1024)
+		n := uint32(len(buf))
+		err = windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		_ = windows.CloseHandle(h)
+		if err == nil && strings.EqualFold(filepath.Clean(windows.UTF16ToString(buf[:n])), filepath.Clean(exe)) {
+			out = append(out, e.PID)
+		}
+	}
+	return out
 }
 
 // WaitExit waits (up to a minute) for the program with this process id to end.

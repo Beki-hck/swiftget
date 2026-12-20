@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"swiftget/internal/drive"
 )
 
 const (
@@ -157,7 +159,7 @@ func (m *Manager) listPath() string     { return filepath.Join(m.opt.DataDir, "d
 func (m *Manager) settingsPath() string { return filepath.Join(m.opt.DataDir, "settings.json") }
 
 func defaultDownloadDir() string {
-	if fi, err := os.Stat(`D:\`); err == nil && fi.IsDir() {
+	if drive.PreferD() {
 		return `D:\Downloads`
 	}
 	if h, err := os.UserHomeDir(); err == nil {

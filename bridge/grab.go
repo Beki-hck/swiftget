@@ -32,6 +32,7 @@ type BrowserPage struct {
 	HTML      string `json:"html"`
 	Cookie    string `json:"cookie"`
 	UserAgent string `json:"userAgent"`
+	Mode      string `json:"mode"` // "parts" = "Download all game parts" was pressed
 }
 
 type grabSession struct {
@@ -39,6 +40,7 @@ type grabSession struct {
 	cookie      string // login cookies for the page's own site (only sent there)
 	userAgent   string
 	fromBrowser bool
+	mode        string // what was asked in Chrome: "parts", else the whole page
 	when        time.Time
 
 	saveMu   sync.Mutex
@@ -57,7 +59,7 @@ func (a *App) session(id string) (*grabSession, error) {
 	defer grabMu.Unlock()
 	s := grabs[a][id]
 	if s == nil {
-		return nil, errors.New("This page is not open any more. Grab it again.")
+		return nil, errors.New("This page is not open any more. Open it again.")
 	}
 	return s, nil
 }
@@ -106,6 +108,7 @@ type GrabView struct {
 	Words       int            `json:"words"`
 	Thin        bool           `json:"thin"`
 	FromBrowser bool           `json:"fromBrowser"`
+	Mode        string         `json:"mode"` // "parts": show only the game parts
 	Items       []grab.Item    `json:"items"`
 	Tables      []TableView    `json:"tables"`
 	Blocks      []grab.Block   `json:"blocks"` // the main text, for the preview (cut after 800 parts)
@@ -134,7 +137,7 @@ type SetView struct {
 func (a *App) view(id string, s *grabSession) GrabView {
 	p := s.page
 	v := GrabView{ID: id, URL: p.URL, Title: p.Title, Host: p.Host, Words: p.Words, Thin: p.Thin && !s.fromBrowser,
-		FromBrowser: s.fromBrowser, Items: p.Items, Blocks: p.Blocks, CanPDF: grab.Browser() != "",
+		FromBrowser: s.fromBrowser, Mode: s.mode, Items: p.Items, Blocks: p.Blocks, CanPDF: grab.Browser() != "",
 		Rendered: p.Rendered, CanRender: grab.Browser() != "", Pages: p.Pages, Problems: p.Problems, Under: grab.UnderOf(p.URL)}
 	if v.Pages == nil {
 		v.Pages = []grab.PageRef{}
@@ -296,7 +299,7 @@ func (a *App) GetGrab(id string) (GrabView, error) {
 func StoreBrowserPage(a *App, in BrowserPage) (string, error) {
 	u, err := url.Parse(in.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", errors.New("only web pages (http or https) can be grabbed")
+		return "", errors.New("only web pages (http or https) can be read")
 	}
 	if strings.TrimSpace(in.HTML) == "" {
 		return "", errors.New("the page was empty")
@@ -318,7 +321,7 @@ func StoreBrowserPage(a *App, in BrowserPage) (string, error) {
 	}
 	p.Sources = []grab.Source{{URL: p.URL, Title: p.Title, HTML: []byte(in.HTML)}}
 	p.Pages = []grab.PageRef{{URL: p.URL, Title: p.Title, Words: p.Words, Rendered: true}}
-	return a.keep(&grabSession{page: p, cookie: cookie, userAgent: ua, fromBrowser: true, when: time.Now()}), nil
+	return a.keep(&grabSession{page: p, cookie: cookie, userAgent: ua, fromBrowser: true, mode: in.Mode, when: time.Now()}), nil
 }
 
 // ShowGrab brings the window forward with the Grab box for a page.

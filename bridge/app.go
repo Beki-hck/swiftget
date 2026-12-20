@@ -85,21 +85,24 @@ type ExtensionInfo struct {
 	Port   int    `json:"port"`
 	Error  string `json:"error"`
 	Folder string `json:"folder"`
+	// Connected: Chrome with the extension is on the line now; Version is its
+	// version, Newest the one in Folder, Old: Chrome still runs an older one.
+	Connected bool   `json:"connected"`
+	Version   string `json:"version"`
+	Newest    string `json:"newest"`
+	Old       bool   `json:"old"`
 }
 
 func (a *App) ExtensionInfo() ExtensionInfo {
 	info := ExtensionInfo{Ready: a.catchPort != 0, Port: a.catchPort, Error: a.catchError}
-	if exe, err := os.Executable(); err == nil {
-		// build\SwiftGet.exe -> <project>\extension
-		for _, cand := range []string{
-			filepath.Join(filepath.Dir(exe), "extension"),
-			filepath.Join(filepath.Dir(filepath.Dir(exe)), "extension"),
-		} {
-			if _, err := os.Stat(filepath.Join(cand, "manifest.json")); err == nil {
-				info.Folder = cand
-				break
-			}
-		}
+	info.Folder = extensionFolder()
+	info.Newest = extensionVersion(info.Folder)
+	if a.pages != nil && a.pages.live.Connected() {
+		a.pages.mu.Lock()
+		info.Version = a.pages.extVersion
+		a.pages.mu.Unlock()
+		info.Connected = info.Version != ""
+		info.Old = info.Connected && info.Newest != "" && newer(info.Newest, info.Version)
 	}
 	return info
 }

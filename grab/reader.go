@@ -117,7 +117,7 @@ func (rd *Reader) get(ctx context.Context, pageURL string) (string, []byte, erro
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return "", nil, errors.New("The site would not show this page to SwiftGet (it may need you to be logged in). Open the page in Chrome and use the SwiftGet button: Grab this page.")
+		return "", nil, errors.New("The site would not show this page to SwiftGet (it may need you to be logged in). Open the page in Chrome and use the SwiftGet button there.")
 	}
 	if resp.StatusCode == 404 || resp.StatusCode == 410 {
 		return "", nil, errors.New("There is no page at this link (the site says \"not found\").")

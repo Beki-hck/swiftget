@@ -69,6 +69,20 @@ func (f *Telegram) LastAnswer() string {
 	return f.answers[len(f.answers)-1]
 }
 
+// AllTo is every text the bot sent to a chat, oldest first.
+func (f *Telegram) AllTo(chat int64) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []string{}
+	for _, p := range f.sent {
+		if c, _ := p["chat_id"].(float64); int64(c) == chat {
+			t, _ := p["text"].(string)
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // Doc is a file the bot sent ("" = none with that name).
 func (f *Telegram) Doc(name string) []byte {
 	f.mu.Lock()
@@ -205,7 +219,8 @@ func (f *Telegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // FakeTelegram is the test site's pretend Telegram: /tg/bot<key>/<method>,
-// plus /tg-say?chat=&user=&text=, /tg-press?chat=&data=, /tg-last?chat=.
+// plus /tg-say?chat=&user=&text=, /tg-press?chat=&data=, /tg-last?chat=
+// (the newest text and its buttons, and every text so far in "all").
 var FakeTelegram = &Telegram{}
 
 func serveTelegram(w http.ResponseWriter, r *http.Request) bool {
@@ -226,7 +241,7 @@ func serveTelegram(w http.ResponseWriter, r *http.Request) bool {
 	case r.URL.Path == "/tg-last":
 		t, keys := FakeTelegram.LastTo(chat)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"text": t, "keys": keys})
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": t, "keys": keys, "all": FakeTelegram.AllTo(chat)})
 	default:
 		return false
 	}

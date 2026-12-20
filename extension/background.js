@@ -143,8 +143,13 @@ function makeMenu() {
       contexts: ['link', 'image', 'video', 'audio'],
     });
     chrome.contextMenus.create({
+      id: 'swiftget-parts',
+      title: 'Download all game parts with SwiftGet',
+      contexts: ['page', 'selection'],
+    });
+    chrome.contextMenus.create({
       id: 'swiftget-grab',
-      title: 'Grab this page with SwiftGet',
+      title: 'Save this page with SwiftGet',
       contexts: ['page', 'selection'],
     });
   });
@@ -164,6 +169,7 @@ async function menuDownload(info, tab) {
 }
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'swiftget-grab') grabTab(tab).then(showProblem);
+  else if (info.menuItemId === 'swiftget-parts') grabTab(tab, 'parts').then(showProblem);
   else menuDownload(info, tab);
 });
 
@@ -177,10 +183,10 @@ function showProblem(r) {
   setTimeout(() => { chrome.action.setBadgeText({ text: '' }); chrome.action.setTitle({ title: 'SwiftGet' }); }, 15000);
 }
 
-// "Grab this page": send the page as Chrome shows it now (after its scripts
+// "Save this page" and "Download all game parts" (mode "parts"): send the page as Chrome shows it now (after its scripts
 // ran, and while you are logged in) to SwiftGet, which shows what is on it.
-async function grabTab(tab) {
-  if (!tab || !/^https?:\/\//i.test(tab.url || '')) return { ok: false, error: 'Only web pages can be grabbed.' };
+async function grabTab(tab, mode) {
+  if (!tab || !/^https?:\/\//i.test(tab.url || '')) return { ok: false, error: 'This only works on web pages.' };
   const port = await findSwiftGet();
   if (!port) return { ok: false, error: 'SwiftGet is not running. Start it, then try again.' };
   let page;
@@ -200,6 +206,7 @@ async function grabTab(tab) {
     html: page.html,
     cookie: tab.incognito ? '' : await cookieHeader(page.url),
     userAgent: navigator.userAgent,
+    mode: mode || '',
   };
   let r;
   try { r = await post(port, '/grab', body, 20000); } catch { return { ok: false, error: 'SwiftGet did not answer.' }; }
@@ -299,7 +306,7 @@ async function videoCall(path, body) {
 // The popup asks how things are.
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.type === 'grab') {
-    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => grabTab(tab)).then(reply, () => reply({ ok: false, error: 'Something went wrong.' }));
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => grabTab(tab, msg.mode)).then(reply, () => reply({ ok: false, error: 'Something went wrong.' }));
     return true;
   }
   if (msg && msg.type === 'videoLook') {

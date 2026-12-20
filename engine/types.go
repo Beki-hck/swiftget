@@ -251,6 +251,8 @@ type Settings struct {
 	// NoAutoChrome: do NOT start Chrome by itself (without a window) when game parts wait
 	// for it (user request, 7 Dec: parts stalled while Chrome was closed and he was away).
 	NoAutoChrome bool `json:"noAutoChrome,omitempty"`
+	// NoUpdateCheck: do not look for a newer SwiftGet once a day (it is only offered, never installed by itself).
+	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 	// MeterX/MeterY: where the speed meter was left (0,0 = bottom right).
 	MeterX int `json:"meterX,omitempty"`
 	MeterY int `json:"meterY,omitempty"`

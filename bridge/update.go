@@ -1,7 +1,9 @@
 package bridge
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +23,12 @@ import (
 // newest and where its setup program is. When there is a newer one, the
 // window offers it; "Update now" downloads the setup program, checks its
 // fingerprint (SHA-256), and lets it replace SwiftGet and start it again.
+//
+// The file is signed with a secret key only the maker of SwiftGet has
+// (cmd/updatekey). SwiftGet knows the matching public key (UpdateKey) and
+// takes nothing that key did not sign, so whoever takes over the place the
+// file is kept still cannot hand out a fake update. Both addresses must be
+// https.
 
 // Version is this SwiftGet's version (set by main).
 var Version = "0.0.0"
@@ -29,12 +37,41 @@ var Version = "0.0.0"
 // not set up: the window then says so instead of offering them).
 var UpdateFeed = ""
 
+// UpdateKey is the public key updates must be signed with (nil = updates are
+// not set up).
+var UpdateKey ed25519.PublicKey
+
 // Release is what the feed file says.
 type Release struct {
 	Version string `json:"version"`
 	URL     string `json:"url"`    // the new SwiftGet-Setup.exe
 	SHA256  string `json:"sha256"` // its fingerprint
 	Notes   string `json:"notes"`  // what is new, in plain words
+	Sig     string `json:"sig"`    // base64 ed25519 signature of SignedText()
+}
+
+// SignedText is what the signature covers: the version, where the setup
+// program is and its fingerprint (the notes are only words to read).
+func (r Release) SignedText() []byte {
+	return []byte("SwiftGet update\n" + r.Version + "\n" + r.URL + "\n" + strings.ToLower(r.SHA256) + "\n")
+}
+
+// SignRelease signs r with the secret key (cmd/updatekey uses it).
+func SignRelease(r Release, key ed25519.PrivateKey) Release {
+	r.Sig = base64.StdEncoding.EncodeToString(ed25519.Sign(key, r.SignedText()))
+	return r
+}
+
+// verify checks the signature and that both addresses are https.
+func (r Release) verify(key ed25519.PublicKey) error {
+	sig, err := base64.StdEncoding.DecodeString(r.Sig)
+	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, r.SignedText(), sig) {
+		return errors.New("The update information online is not signed by SwiftGet's maker, so it was ignored.")
+	}
+	if !strings.HasPrefix(r.URL, "https://") {
+		return errors.New("The update information online is broken (the setup program must come over https). Try again later.")
+	}
+	return nil
 }
 
 // UpdateInfo is what the window shows.
@@ -52,6 +89,9 @@ var startSetup = func(path string, pid int) error {
 }
 
 var updateClient = &http.Client{Timeout: 30 * time.Second}
+
+// updatesOn: a feed and a key are both set.
+func updatesOn() bool { return UpdateFeed != "" && len(UpdateKey) == ed25519.PublicKeySize }
 
 // newer says whether version a is later than b ("0.10.0" > "0.9.2").
 func newer(a, b string) bool {
@@ -73,8 +113,11 @@ func newer(a, b string) bool {
 
 func fetchRelease() (Release, error) {
 	var r Release
-	if UpdateFeed == "" {
+	if !updatesOn() {
 		return r, errors.New("Updates are not set up yet.")
+	}
+	if !strings.HasPrefix(UpdateFeed, "https://") {
+		return r, errors.New("Updates are not set up right (the update address must start with https://).")
 	}
 	resp, err := updateClient.Get(UpdateFeed)
 	if err != nil {
@@ -87,12 +130,15 @@ func fetchRelease() (Release, error) {
 	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&r) != nil || r.Version == "" || r.URL == "" || len(r.SHA256) != 64 {
 		return r, errors.New("The update information online is broken. Try again later.")
 	}
+	if err := r.verify(UpdateKey); err != nil {
+		return Release{}, err
+	}
 	return r, nil
 }
 
 // CheckUpdate looks whether a newer SwiftGet is out.
 func (a *App) CheckUpdate() (UpdateInfo, error) {
-	info := UpdateInfo{On: UpdateFeed != "", Current: Version}
+	info := UpdateInfo{On: updatesOn(), Current: Version}
 	if !info.On {
 		return info, nil
 	}
@@ -122,7 +168,7 @@ func (a *App) InstallUpdate() error {
 		}
 		return -1
 	}, r.Version)+".exe")
-	dl := &http.Client{Timeout: 10 * time.Minute}
+	dl := &http.Client{Timeout: 3 * time.Hour, Transport: updateClient.Transport}
 	resp, err := dl.Get(r.URL)
 	if err != nil {
 		return errors.New("Could not download the update (no internet?).")

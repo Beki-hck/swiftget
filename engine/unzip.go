@@ -13,9 +13,40 @@ import (
 	"strconv"
 	"strings"
 	"swiftget/internal/proc"
+	"sync/atomic"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
+
+// errTooBig: unpacking would fill the disk. A packed file can be made to
+// grow without end ("zip bomb"), so unpacking stops before the drive is full.
+var errTooBig = errors.New("unpacked, it would not fit on the drive (it keeps 1 GB free), so it was not unpacked")
+
+// keepFree is the space unpacking always leaves on the drive.
+const keepFree = 1 << 30
+
+// unpackRoom is how many bytes may be unpacked into dest (the tests swap it).
+var unpackRoom = func(dest string) int64 {
+	var free uint64
+	dir := dest
+	for {
+		p, err := windows.UTF16PtrFromString(dir)
+		if err == nil && windows.GetDiskFreeSpaceEx(p, &free, nil, nil) == nil {
+			break
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return 1 << 62 // cannot tell: no limit
+		}
+		dir = up
+	}
+	if free < keepFree {
+		return 0
+	}
+	return int64(free - keepFree)
+}
 
 // Unzip by itself (Settings, off at first): a finished .zip / .7z / .rar is
 // unpacked into a folder of the same name next to it. A file in parts
@@ -120,7 +151,7 @@ func (m *Manager) unpack(id, file string, passwords []string) {
 	defer cancel()
 	var err error
 	if strings.EqualFold(filepath.Ext(name), ".zip") {
-		err = unzipFile(file, dest)
+		err = unzipFile(file, dest, unpackRoom(dest))
 		if errors.Is(err, errZipPassword) && SevenZip() != "" {
 			_ = os.RemoveAll(dest)
 			err = sevenZip(ctx, file, dest, passwords)
@@ -146,12 +177,20 @@ func (m *Manager) unpack(id, file string, passwords []string) {
 }
 
 // unzipFile unpacks a .zip into dest (nothing may land outside dest).
-func unzipFile(file, dest string) error {
+// No more than room bytes are written, whatever sizes the .zip claims.
+func unzipFile(file, dest string, room int64) error {
 	r, err := zip.OpenReader(file)
 	if err != nil {
 		return errors.New("the .zip file could not be read (it may be broken)")
 	}
 	defer r.Close()
+	var claimed uint64
+	for _, f := range r.File {
+		claimed += f.UncompressedSize64
+	}
+	if claimed > uint64(room) {
+		return errTooBig
+	}
 	root, _ := filepath.Abs(dest)
 	for _, f := range r.File {
 		p := filepath.Join(root, filepath.FromSlash(f.Name))
@@ -170,28 +209,39 @@ func unzipFile(file, dest string) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		if err := writeZipped(f, p); err != nil {
+		n, err := writeZipped(f, p, room)
+		if err != nil {
 			return err
 		}
+		room -= n
 	}
 	return nil
 }
 
-func writeZipped(f *zip.File, p string) error {
+// writeZipped writes one file of a .zip, at most room bytes, and says how
+// many it wrote.
+func writeZipped(f *zip.File, p string, room int64) (int64, error) {
 	rc, err := f.Open()
 	if err != nil {
-		return errors.New("a file inside the .zip could not be read")
+		return 0, errors.New("a file inside the .zip could not be read")
 	}
 	defer rc.Close()
 	out, err := os.Create(p)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err := io.Copy(out, rc); err != nil {
+	n, err := io.Copy(out, io.LimitReader(rc, room+1))
+	if err == nil && n > room {
+		err = errTooBig
+	}
+	if err != nil {
 		out.Close()
-		return errors.New("a file inside the .zip is broken")
+		if err == errTooBig {
+			return n, err
+		}
+		return n, errors.New("a file inside the .zip is broken")
 	}
-	return out.Close()
+	return n, out.Close()
 }
 
 var errZipPassword = errors.New("it has a password (add it in Settings > General > Passwords; 7-Zip is needed for .zip files with a password)")
@@ -225,17 +275,48 @@ func sevenZip(ctx context.Context, file, dest string, passwords []string) error 
 
 var errWrongPassword = errors.New("wrong password")
 
+// A password is typed into 7-Zip's input, never put on its command line,
+// where other programs on the computer could read it. 7-Zip is stopped if
+// what it unpacks grows past the room on the drive.
 func sevenZipOnce(ctx context.Context, exe, file, dest, pw string) error {
-	p := "-p-" // never wait for a password (a file with one fails instead)
-	if pw != "" {
-		p = "-p" + pw
-	}
-	cmd := exec.CommandContext(ctx, exe, "x", "-y", p, "-bd", "-o"+dest, file)
+	args := sevenZipArgs(file, dest, pw)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, args...)
 	proc.Guard(cmd) // stopping ends every copy it started
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if pw != "" {
+		cmd.Stdin = strings.NewReader(pw + "\n")
+	}
 	var errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.Discard, &errb
-	if err := cmd.Run(); err != nil {
+	room := unpackRoom(dest)
+	var tooBig atomic.Bool
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		t := time.NewTicker(sizeWatchEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if dirSize(dest) > room {
+					tooBig.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	err := cmd.Run()
+	cancel()
+	<-watchDone
+	if tooBig.Load() ||(err == nil && dirSize(dest) > room) {
+		return errTooBig
+	}
+	if err != nil {
 		msg := strings.ToLower(errb.String())
 		switch {
 		case strings.Contains(msg, "password") || strings.Contains(msg, "data error in encrypted"):
@@ -248,4 +329,29 @@ func sevenZipOnce(ctx context.Context, exe, file, dest, pw string) error {
 		return errors.New("7-Zip could not unpack it")
 	}
 	return nil
+}
+
+// sevenZipArgs is 7-Zip's command line: never the password itself.
+func sevenZipArgs(file, dest, pw string) []string {
+	if pw == "" {
+		return []string{"x", "-y", "-p-", "-bd", "-o" + dest, file} // never wait for a password (a file with one fails instead)
+	}
+	return []string{"x", "-y", "-bd", "-o" + dest, file}
+}
+
+// sizeWatchEvery is how often the size of what 7-Zip unpacked is looked at.
+var sizeWatchEvery = 500 * time.Millisecond
+
+// dirSize adds up the sizes of the files under dir.
+func dirSize(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				n += fi.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }

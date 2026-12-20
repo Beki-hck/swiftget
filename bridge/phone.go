@@ -34,6 +34,10 @@ type share struct {
 	expires time.Time
 }
 
+// phoneListen opens the door for the phone (a test keeps it on this computer,
+// so Windows Firewall does not ask about the test program).
+var phoneListen = net.Listen
+
 type phoneServer struct {
 	host   string // the address shown in links (Wi-Fi first)
 	hosts  string // every address it listens on, joined (to see when they change)
@@ -83,12 +87,18 @@ func wifiIface(name string) bool {
 // phones are on Wi-Fi, and some routers never pass anything
 // between their cable sockets and their Wi-Fi. "out" (the way Windows goes
 // to the internet) comes next.
-func orderHome(all []homeIP, out string) []string {
+// Connections Windows treats as Public (public) are left out; publicOnly
+// says that was the only reason nothing is left.
+func orderHome(all []homeIP, out string, public map[string]bool) (list []string, publicOnly bool) {
 	var wifi, rest []string
 	seen := map[string]bool{}
 	for _, h := range all {
 		ip := net.ParseIP(h.IP)
 		if ip == nil || ip.To4() == nil || !ip.IsPrivate() || virtualIface(h.Iface) || seen[h.IP] {
+			continue
+		}
+		if public[h.Iface] {
+			publicOnly = true
 			continue
 		}
 		seen[h.IP] = true
@@ -100,7 +110,8 @@ func orderHome(all []homeIP, out string) []string {
 			rest = append(rest, h.IP)
 		}
 	}
-	return append(wifi, rest...)
+	list = append(wifi, rest...)
+	return list, publicOnly && len(list) == 0
 }
 
 // homeAddrs finds this computer's addresses on the home network (Wi-Fi first).
@@ -124,8 +135,15 @@ func homeAddrs() ([]string, error) {
 			}
 		}
 	}
-	if l := orderHome(all, out); len(l) > 0 {
+	// If Windows cannot say which networks are Public, none are left out
+	// (the link is still secret; this only adds a check on top).
+	public, _ := publicIfaces()
+	l, publicOnly := orderHome(all, out, public)
+	if len(l) > 0 {
 		return l, nil
+	}
+	if publicOnly {
+		return nil, errPublicOnly
 	}
 	return nil, errors.New("This computer is not on a home network (Wi-Fi or cable), so the phone cannot reach it.")
 }
@@ -148,6 +166,14 @@ func (a *App) phone() (*phoneServer, string, error) {
 	} else {
 		var err error
 		if hosts, err = homeAddrs(); err != nil {
+			// No home network any more (moved to a Public one, or none):
+			// stop listening on the old addresses.
+			p.mu.Lock()
+			for _, l := range p.lns {
+				_ = l.Close()
+			}
+			p.ln, p.lns, p.hosts = nil, nil, ""
+			p.mu.Unlock()
 			return nil, "", err
 		}
 	}
@@ -164,7 +190,7 @@ func (a *App) phone() (*phoneServer, string, error) {
 		var ln net.Listener
 		var err error
 		for _, port := range PhonePorts {
-			if ln, err = net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port))); err == nil {
+			if ln, err = phoneListen("tcp4", net.JoinHostPort(host, strconv.Itoa(port))); err == nil {
 				break
 			}
 		}
@@ -174,7 +200,7 @@ func (a *App) phone() (*phoneServer, string, error) {
 		port := ln.Addr().(*net.TCPAddr).Port
 		p.ln, p.lns, p.host, p.hosts, p.port = ln, []net.Listener{ln}, host, joined, port
 		for _, h := range hosts[1:] { // the other connections, same port (skipped if taken)
-			if l, err := net.Listen("tcp4", net.JoinHostPort(h, strconv.Itoa(port))); err == nil {
+			if l, err := phoneListen("tcp4", net.JoinHostPort(h, strconv.Itoa(port))); err == nil {
 				p.lns = append(p.lns, l)
 			}
 		}

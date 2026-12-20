@@ -13,8 +13,9 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const HARNESS = path.join(ROOT, 'build', 'uiharness.exe');
 const SITE_EXE = path.join(ROOT, 'build', 'testsite.exe');
 const OUT = path.join(ROOT, 'test-output');
-const PORT = 8765;
-const UI = 7790; // not 8775-8874: Windows reserves those on this PC
+const PORT = Number(process.env.SWIFTGET_PORT_SITE); // chosen in playwright.config
+const UI = Number(process.env.SWIFTGET_PORT_APP_UI);
+const FTP = `127.0.0.1:${process.env.SWIFTGET_PORT_FTP}`;
 const SITE = `http://127.0.0.1:${PORT}`;
 
 let site;
@@ -70,7 +71,7 @@ async function addLink(page, url) {
   await ta.press('Enter');
 }
 
-// Search, Grab a page, Grabbed pages and Resume all live in the "More" menu.
+// Search, Download all game parts, Save a web page, Saved pages and Resume all live in the "More" menu.
 async function more(page, sel) { await page.click('#btnMore'); await page.click(sel); }
 function row(page, name) { return page.locator('.qi', { hasText: name }); }
 
@@ -84,7 +85,7 @@ test.beforeAll(async () => {
   fs.writeFileSync(path.join(work, 'data', 'settings.json'), JSON.stringify({
     downloadDir: path.join(work, 'dl'), connections: 8, maxActive: 3, scanFiles: true, askWhere: false, welcomed: true,
   }));
-  site = spawn(SITE_EXE, ['-port', String(PORT), '-ftp', '127.0.0.1:8721'], { stdio: 'ignore' });
+  site = spawn(SITE_EXE, ['-port', String(PORT), '-ftp', FTP], { stdio: 'ignore' });
   await waitHttp(`${SITE}/sha/1`);
   app = await launch();
 });
@@ -609,15 +610,18 @@ test('Game parts: grouped, ticked, and waiting for Chrome when it is not there',
   const { page } = app;
   await page.setViewportSize({ width: 900, height: 600 });
   await openGrabFor(page, `${SITE}/paste/#secret-key`);
-  await expect(tab(page, 'Game parts')).toHaveClass(/on/);
+  // Opened with "Save a web page": the bar offers the game.
+  await page.click('#gShowParts');
+  await expect(page.locator('#gParts')).toBeVisible();
   await expect(page.locator('#gFoot')).toBeHidden();
   await expect(page.locator('.gset .gsethead .gname')).toHaveText('Tea Quest');
   await expect(page.locator('#gPartsGo0')).toHaveText('Download 7 parts');
   // The parts are not also ticked for the normal "Grab" of the page.
+  await page.click('#gWhole');
   await tab(page, 'Other files').click();
   await expect(tab(page, 'Other files')).toContainText('0/7');
   await expect(page.locator('#gFoot')).toBeVisible();
-  await tab(page, 'Game parts').click();
+  await page.click('#gShowParts');
   await page.click('#gPartsNone');
   await expect(page.locator('#gPartsGo0')).toBeDisabled();
   for (const n of ['part1.rar', 'part2.rar']) await page.locator('.gset .grow', { hasText: n }).locator('input').check();
@@ -960,7 +964,7 @@ test('Settings: a speed limit, a schedule and the clipboard watcher are kept; ou
   await page.screenshot({ path: path.join(OUT, '28-settings-speed-schedule.png') });
   await page.click('#sp-general');
   await page.check('#setClip');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#veil')).toBeHidden();
   await expect(page.locator('#bigLab')).toContainText('limit 300 KB/s');
   await page.click('#btnSettings');
@@ -992,7 +996,7 @@ test('Limit speed on one download: it stays under its limit; the button shows it
   await page.click('#limitBtn');
   await page.getByRole('button', { name: '250 KB/s' }).click();
   await expect(page.locator('#limitKB')).toHaveValue('250');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#limitBtn')).toHaveText('Limit: 250 KB/s');
   await expect(page.locator('#dInfo')).toContainText('250 KB/s (its own)');
   await sleep(4000);
@@ -1001,7 +1005,7 @@ test('Limit speed on one download: it stays under its limit; the button shows it
   expect(v.speed).toBeGreaterThan(100 * 1024);
   await page.click('#limitBtn');
   await page.getByRole('button', { name: 'No limit' }).click();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#limitBtn')).toHaveText('Limit speed');
   await expect(r.locator('.qs.done')).toBeVisible({ timeout: 30000 });
 });
@@ -1151,7 +1155,7 @@ test('Grabbed: remember the choices for a site, watch a page for changes, search
 
   // Search: words from everything grabbed and saved.
   await more(page, '#btnGrabbed');
-  await expect(page.locator('#dlgTitle')).toHaveText('Grabbed');
+  await expect(page.locator('#dlgTitle')).toHaveText('Saved pages');
   await expect(page.locator('#gsResults')).toContainText('Tea news');
   await expect(page.locator('#gsResults')).toContainText('Coffee Growing Guide');
   await page.fill('#gsQuery', 'harvest MARCH');
@@ -1162,7 +1166,7 @@ test('Grabbed: remember the choices for a site, watch a page for changes, search
   await page.locator('#gsResults button', { hasText: 'Open page' }).click();
   await expect.poll(async () => (await (await fetch(`http://127.0.0.1:${UI}/opened`)).json())).toEqual([`${SITE}/news`]);
   await page.fill('#gsQuery', 'nothing-like-this');
-  await expect(page.locator('#gsResults')).toContainText('Nothing you grabbed has all of these words.');
+  await expect(page.locator('#gsResults')).toContainText('No saved page has all of these words.');
 
   // The page changes; "Look now" finds what is new; a quiet mark on the button.
   await fetch(`${SITE}/news-set?v=2`);
@@ -1649,12 +1653,32 @@ test('Welcome guide on the first start, Updates in Settings', async () => {
   await expect(page.locator('#wDir')).toContainText(path.join(work, 'dl'));
   await expect(page.locator('#wBack')).toBeHidden();
   await page.screenshot({ path: path.join(OUT, '53-welcome-1.png') });
+  // (No door for Chrome in this test: say there is one, with nothing connected yet.)
+  let live = { connected: false, version: '' };
+  await page.route('**/api/ExtensionInfo', (r) => r.fulfill({ json: { result: { ready: true, port: 1, error: '', folder: path.join(ROOT, 'extension'), newest: '0.8.0', old: false, ...live } } }));
   await page.click('#wNext');
   await expect(page.locator('#dlgBody')).toContainText('Load unpacked');
+  await expect(page.locator('#extLive')).toContainText('Not connected yet');
+  await expect(page.locator('#dlgBody')).toContainText(path.join(ROOT, 'extension'));
+  for (const [w, h] of [[900, 600], [1180, 760]]) {
+    await page.setViewportSize({ width: w, height: h });
+    expect(await page.evaluate(spills), `adding to Chrome at ${w}x${h}`).toEqual([]);
+    await page.screenshot({ path: path.join(OUT, `54-welcome-2-${w}.png`) });
+  }
+  // "Copy the folder's address" and "Copy the address and open Chrome" put the right words on the clipboard.
+  await page.click('#wCopyFolder');
+  await expect.poll(async () => (await ui('/copied')).text()).toContain('extension');
   await page.click('#wOpenExt');
   await expect.poll(async () => JSON.stringify(await (await ui('/opened')).json())).toContain('(folder) ');
   await page.click('#wCopyExt');
+  await expect.poll(async () => (await ui('/copied')).text()).toContain('chrome://extensions');
+  await expect.poll(async () => JSON.stringify(await (await ui('/opened')).json())).toContain('(chrome) ');
   await page.screenshot({ path: path.join(OUT, '54-welcome-2.png') });
+  live = { connected: true, version: '0.8.0' }; // Chrome has it: the guide says so by itself
+  await expect(page.locator('#extLive')).toContainText('Connected. SwiftGet is in Chrome');
+  await expect(page.locator('.cslist')).toBeHidden();
+  await page.screenshot({ path: path.join(OUT, '54-welcome-done.png') });
+  await page.unroute('**/api/ExtensionInfo');
   await page.click('#wNext');
   await expect(page.locator('#wNext')).toHaveText('Start using SwiftGet');
   await expect(page.locator('#wSkip')).toBeHidden();
@@ -1678,10 +1702,45 @@ test('Welcome guide on the first start, Updates in Settings', async () => {
   await expect(page.locator('#veil')).toBeHidden();
 });
 
+test('A newer SwiftGet: a quiet bar, Later keeps it away, Update now installs', async () => {
+  const { page } = app;
+  const calls = [];
+  let latest = '9.9.9';
+  await page.route('**/api/CheckUpdate', (r) => { calls.push('check'); return r.fulfill({ json: { result: { on: true, current: '0.9.1', latest, newer: true, notes: 'Faster game parts.' } } }); });
+  await page.route('**/api/InstallUpdate', (r) => { calls.push('install'); return r.fulfill({ json: { error: 'Could not download the update (no internet?).' } }); });
+  const look = () => page.evaluate(() => { localStorage.removeItem('updLooked'); return window.eval('lookForUpdate()'); });
+  await look();
+  await expect(page.locator('#updBar')).toContainText('SwiftGet 9.9.9 is out. Faster game parts.');
+  await page.screenshot({ path: path.join(OUT, '54-update-bar.png') });
+  expect(await page.evaluate(spills)).toEqual([]);
+  await page.click('#updGo'); // a failed download says so and can be tried again
+  await expect(page.locator('#toast')).toContainText('no internet');
+  await expect(page.locator('#updGo')).toHaveText('Update now');
+  await page.click('#updNo');
+  await expect(page.locator('#updBar')).toBeHidden();
+  await look(); // not this version again...
+  await expect(page.locator('#updBar')).toBeHidden();
+  latest = '9.9.10'; // ...but the next one
+  await look();
+  await expect(page.locator('#updBar')).toBeVisible();
+  await page.click('#updNo');
+  // Looked at once a day, and not at all when switched off.
+  let n = calls.filter((x) => x === 'check').length;
+  await page.evaluate(() => window.eval('lookForUpdate()'));
+  await page.click('#btnSettings');
+  await page.locator('#setUpdAuto').uncheck();
+  await page.locator('#dlgBtns button', { hasText: 'Save' }).click();
+  await expect(page.locator('#veil')).toBeHidden();
+  await look();
+  expect(calls.filter((x) => x === 'check').length).toBe(n);
+  await page.evaluate(async () => { const s = await window.go.bridge.App.GetSettings(); await window.go.bridge.App.SaveSettings({ ...s, noUpdateCheck: false }); });
+  await page.unroute('**/api/CheckUpdate'); await page.unroute('**/api/InstallUpdate');
+});
+
 test('Logins for sites, and FTP links', async () => {
   const { page } = app;
   // Without a login the private FTP file says what to do.
-  const link = 'ftp://127.0.0.1:8721/private/300000/tea-ledger.bin';
+  const link = `ftp://${FTP}/private/300000/tea-ledger.bin`;
   await addLink(page, link);
   const r = row(page, 'tea-ledger.bin');
   await expect(r).toBeVisible();
@@ -1712,7 +1771,7 @@ test('Logins for sites, and FTP links', async () => {
   await expect(page.locator('#setLogins .rpass').first()).toHaveValue('');
   await page.locator('#dlgBtns button', { hasText: 'Save' }).click(); // keeps the saved password
   await expect(page.locator('#veil')).toBeHidden();
-  await addLink(page, 'ftp://127.0.0.1:8721/private/40000/tea-notes.bin');
+  await addLink(page, `ftp://${FTP}/private/40000/tea-notes.bin`);
   await expect(row(page, 'tea-notes.bin').locator('.qs')).toHaveClass(/done/, { timeout: 30000 });
 });
 
@@ -1906,6 +1965,8 @@ test('Telegram: a bot key, pairing with a code, a link from Telegram downloads a
   const { page } = app;
   const tg = async (what, q) => fetch(`${SITE}/tg-${what}?` + new URLSearchParams(q));
   const last = async (chat) => (await (await tg('last', { chat })).json()).text;
+  // Every text so far: a download of an earlier test may finish (and be told) at any moment.
+  const all = async (chat) => (await (await tg('last', { chat })).json()).all.join('\n');
   await page.click('#btnSettings');
   await page.click('#sp-phone');
   await expect(page.locator('#setTg')).toContainText('@BotFather');
@@ -1919,7 +1980,7 @@ test('Telegram: a bot key, pairing with a code, a link from Telegram downloads a
   await page.screenshot({ path: path.join(OUT, '71-telegram-code.png') });
   const code = (await page.locator('#tgCode').textContent()).trim();
   await tg('say', { chat: 42, user: 'tester', text: '/start ' + code });
-  await expect.poll(() => last(42), { timeout: 20000 }).toContain('Paired with SwiftGet');
+  await expect.poll(() => all(42), { timeout: 20000 }).toContain('Paired with SwiftGet');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.click('#btnSettings');
   await page.click('#sp-phone');
@@ -1933,7 +1994,7 @@ test('Telegram: a bot key, pairing with a code, a link from Telegram downloads a
   // A link from Telegram downloads; the done message goes back to Telegram.
   await tg('say', { chat: 42, user: 'tester', text: `${SITE}/file/20000/from-telegram.bin` });
   await expect(row(page, 'from-telegram.bin').locator('.qs.done')).toBeVisible({ timeout: 30000 });
-  await expect.poll(() => last(42), { timeout: 20000 }).toContain('Downloaded: from-telegram.bin');
+  await expect.poll(() => all(42), { timeout: 20000 }).toContain('Downloaded: from-telegram.bin');
   await expect(row(page, 'stranger.bin')).toHaveCount(0);
   await tg('say', { chat: 42, user: 'tester', text: 'List' });
   await expect.poll(() => last(42), { timeout: 20000 }).toContain('Speed:');
@@ -2086,6 +2147,101 @@ test('fits the smallest and a big window, nothing spills out of its box, and no 
   expect(pageErrors).toEqual([]);
 });
 
+// Saving a page and downloading a game in parts are two clear choices (20 Dec);
+// picking the wrong one offers the other.
+test('Download all game parts and Save this page are separate, and each offers the other', async () => {
+  const { page } = app;
+  const PASTE = `${SITE}/paste/#secret-key`;
+  const pick = async (link, what) => {
+    await page.click('#omni');
+    await page.fill('#omni', link);
+    await page.locator('#omniMenu .mi', { hasText: what }).click();
+  };
+  for (const [w, h] of [[900, 600], [1180, 760], [1600, 900]]) {
+    await page.setViewportSize({ width: w, height: h });
+    // The box: only the game, every part ticked, ready to download.
+    await pick(PASTE, 'Download all game parts');
+    await expect(page.locator('#gParts')).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('#gTabs')).toBeHidden();
+    await expect(page.locator('#gFoot')).toBeHidden();
+    await expect(page.locator('#gWatch')).toBeHidden();
+    await expect(page.locator('#gHasParts')).toBeHidden();
+    const n = await page.locator('#gParts .grow').count();
+    expect(n).toBeGreaterThan(3);
+    await expect(page.locator('#gParts .grow input:checked')).toHaveCount(n);
+    await expect(page.locator('#gPartsGo0')).toHaveText(`Download ${n} parts`);
+    expect(await page.evaluate(spills), `game parts at ${w}x${h}`).toEqual([]);
+    // All of it fits, from the game's name to the Download button (only the list itself scrolls).
+    expect(await page.locator('#gBody').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]), `no cut at ${w}x${h}`).toEqual([0, 0]);
+    await page.screenshot({ path: path.join(OUT, `62-parts-${w}.png`) });
+    // The whole page instead, which says that it has game parts; and back.
+    await page.click('#gWhole');
+    await expect(page.locator('#gTabs')).toBeVisible();
+    await expect(page.locator('#gSave')).toBeVisible();
+    await expect(page.locator('#gHasParts')).toContainText(`This page has ${n} game parts.`);
+    expect(await page.evaluate(spills), `page with parts at ${w}x${h}`).toEqual([]);
+    await page.screenshot({ path: path.join(OUT, `63-page-with-parts-${w}.png`) });
+    await page.click('#gShowParts');
+    await expect(page.locator('#gPartsGo0')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#gveil')).toBeHidden();
+    // "Save this page" on the same link opens the page, not the game.
+    await pick(PASTE, 'Save this page');
+    await expect(page.locator('#gHasParts')).toBeVisible({ timeout: 60000 });
+    await page.keyboard.press('Escape');
+    // A page without parts says so, and offers to save it.
+    await more(page, '#btnParts');
+    await expect(page.locator('#dlgTitle')).toHaveText('Download all game parts');
+    expect(await page.evaluate(spills), `parts link box at ${w}x${h}`).toEqual([]);
+    await page.screenshot({ path: path.join(OUT, `64-parts-link-${w}.png`) });
+    await page.fill('#grabLink', `${SITE}/article`);
+    await page.press('#grabLink', 'Enter');
+    await expect(page.locator('#dlgTitle')).toHaveText('No game parts found', { timeout: 30000 });
+    expect(await page.evaluate(spills), `no parts at ${w}x${h}`).toEqual([]);
+    await page.screenshot({ path: path.join(OUT, `65-no-parts-${w}.png`) });
+    await page.click('#noPartsSave');
+    await expect(page.locator('#gTitle')).toHaveText('Coffee Growing Guide');
+    await expect(page.locator('#gHasParts')).toBeHidden();
+    await expect(page.locator('#veil')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#gveil')).toBeHidden();
+  }
+  await page.setViewportSize({ width: 1180, height: 760 });
+  expect(pageErrors).toEqual([]);
+});
+
+// The cup in the top bar (design A, 20 Dec): quiet, and one click to the card page and the wallet.
+test('Support SwiftGet: the cup opens card and crypto, the address copies exactly', async () => {
+  const { page } = app;
+  const ADDR = 'TTestOnlyDoNotSendAnything00000000';
+  for (const [w, h] of [[900, 600], [1180, 760], [1600, 900]]) {
+    await page.setViewportSize({ width: w, height: h });
+    expect(await page.evaluate(spills), `top bar at ${w}x${h}`).toEqual([]);
+    await page.click('#btnSupport');
+    await expect(page.locator('#dlgTitle')).toHaveText('Support SwiftGet');
+    await expect(page.locator('.supinfo')).toHaveText('CoinUSDTNetworkTron (TRC20)Minimum1 USDT');
+    await expect(page.locator('.supnote')).toHaveText('Other coins or networks can be lost.');
+    await expect(page.locator('#supAddr')).toHaveText(ADDR);
+    expect((await page.locator('#supQR svg path').first().getAttribute('d')).length).toBeGreaterThan(1000);
+    // The box fits without scrolling, and the address stays on one line.
+    expect(await page.locator('#dlg').evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
+    expect((await page.locator('#supAddr').boundingBox()).height).toBeLessThan(24);
+    expect(await page.evaluate(spills), `support box at ${w}x${h}`).toEqual([]);
+    await page.screenshot({ path: path.join(OUT, `66-support-${w}.png`) });
+    if (w === 900) await page.click('#dlg .supx');
+    if (w === 1180) await page.keyboard.press('Escape');
+    if (w < 1600) { await expect(page.locator('#veil')).toBeHidden(); }
+  }
+  await page.click('#supCopy');
+  await expect(page.locator('#supCopy')).toHaveText('Copied');
+  await expect.poll(async () => (await fetch(`http://127.0.0.1:${UI}/copied`)).text()).toBe(ADDR);
+  await page.click('#supCard');
+  await expect.poll(async () => (await (await fetch(`http://127.0.0.1:${UI}/opened`)).json())).toContain('https://example.com/coffee');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1180, height: 760 });
+  expect(pageErrors).toEqual([]);
+});
+
 test('The one box at the top: a link downloads or grabs the page, words search; More menu; Ctrl+L', async () => {
   const { page } = app;
   await page.setViewportSize({ width: 1180, height: 760 });
@@ -2094,15 +2250,16 @@ test('The one box at the top: a link downloads or grabs the page, words search; 
   await page.keyboard.press('Control+L');
   await expect(page.locator('#omni')).toBeFocused();
   await page.keyboard.type(`${SITE}/file/1000/one-box.bin`);
-  await expect(page.locator('#omniMenu .mi')).toHaveText(['Download this link', 'Grab this page (text, pictures, files)', 'Search for it']);
+  await expect(page.locator('#omniMenu .mi')).toHaveText(['Download this link', 'Download all game parts', 'Save this page (text, pictures, files)', 'Search for it']);
   await page.screenshot({ path: path.join(OUT, '61-one-box.png') });
   await page.keyboard.press('Enter');
   await expect(page.locator('#dlgTitle')).toHaveText(/Add/);
   await expect(page.locator('#dlg textarea')).toHaveValue(`${SITE}/file/1000/one-box.bin`);
   await page.keyboard.press('Escape');
-  // Arrow down picks "Grab this page".
+  // Arrow down twice picks "Save this page".
   await page.click('#omni');
   await page.keyboard.type(`${SITE}/site/green`);
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('#gveil')).toBeVisible();

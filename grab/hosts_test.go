@@ -120,3 +120,36 @@ func TestSamePartsOnOtherHostsAreBackups(t *testing.T) {
 		t.Fatalf("mirrors %v", m)
 	}
 }
+
+// Found with real DataNodes links (19 Dec 2026): parts called .7z.001,
+// .zip.001 or .r00 were taken for plain links, and so were short links
+// whose file name is only in the text of the link.
+func TestNumberedPartsAndShortHostLinks(t *testing.T) {
+	for _, ends := range [][]string{{".7z.001", ".7z.002", ".7z.003"}, {".zip.001", ".zip.002"}, {".r00", ".r01"}} {
+		for _, short := range []bool{false, true} {
+			var b strings.Builder
+			b.WriteString("<html><body><main><h1>Links</h1>")
+			for i, e := range ends {
+				href := "https://datanodes.to/i4x8ay6lktt" + string(rune('a'+i))
+				if !short {
+					href += "/Tea-Quest" + e
+				}
+				b.WriteString(`<p><a href="` + href + `">Tea-Quest` + e + `</a></p>`)
+			}
+			b.WriteString(`<p><a href="https://datanodes.to/premium">Get Premium</a></p></main></body></html>`)
+			p, err := Parse("https://paste.example/", strings.NewReader(b.String()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.Sets) != 1 || p.Sets[0].Name != "Tea-Quest" || !p.Sets[0].HostPage || len(p.Sets[0].Items) != len(ends) {
+				t.Errorf("%v short=%v: sets %+v", ends, short, p.Sets)
+				continue
+			}
+			for i, n := range p.Sets[0].Items {
+				if p.Items[n].Name != "Tea-Quest"+ends[i] || p.Items[n].Kind != ItemFile {
+					t.Errorf("part %d: %+v", i, p.Items[n])
+				}
+			}
+		}
+	}
+}

@@ -141,7 +141,7 @@ func TestUnzipByItself(t *testing.T) {
 	// A zip that points outside its folder is refused.
 	evil := filepath.Join(root, "evil.zip")
 	os.WriteFile(evil, zipOf(t, map[string]string{"../../outside.txt": "x"}), 0o644)
-	if err := unzipFile(evil, filepath.Join(root, "evil")); err == nil {
+	if err := unzipFile(evil, filepath.Join(root, "evil"), 1<<40); err == nil {
 		t.Fatal("zip slip not refused")
 	}
 	if _, err := os.Stat(filepath.Join(root, "..", "outside.txt")); err == nil {
@@ -336,7 +336,7 @@ func TestUnpackWithSavedPassword(t *testing.T) {
 		os.RemoveAll(dest)
 	}
 	// A .zip with a password goes to 7-Zip with the saved passwords.
-	if err := unzipFile(filepath.Join(root, "Locked.zip"), filepath.Join(root, "z")); !errors.Is(err, errZipPassword) {
+	if err := unzipFile(filepath.Join(root, "Locked.zip"), filepath.Join(root, "z"), 1<<40); !errors.Is(err, errZipPassword) {
 		t.Fatalf("zip: %v", err)
 	}
 }

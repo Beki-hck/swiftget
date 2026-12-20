@@ -33,35 +33,34 @@ Step 'Build SwiftGet.exe' { go build -tags desktop,production -ldflags "-w -s -H
 Step 'SwiftGet.exe has its own icon' {
     Add-Type -AssemblyName System.Drawing
     $b = ([System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path build\SwiftGet.exe))).ToBitmap()
-    $n = 0  # pixels of the white swallow on the slate-blue tile
-    for ($y = 0; $y -lt $b.Height; $y++) { for ($x = 0; $x -lt $b.Width; $x++) { $c = $b.GetPixel($x, $y); if ($c.R -gt 230 -and $c.G -gt 230 -and $c.B -gt 230) { $n++ } } }
+    $n = 0  # pixels of the light blue lines on the graphite tile
+    for ($y = 0; $y -lt $b.Height; $y++) { for ($x = 0; $x -lt $b.Width; $x++) { $c = $b.GetPixel($x, $y); if ($c.R -gt 130 -and $c.R -lt 200 -and $c.B -gt 210) { $n++ } } }
     $dark = $b.GetPixel(3, [int]($b.Height / 2))
-    if ($n -gt $b.Width * $b.Height * 0.04 -and $dark.R -lt 90 -and $dark.B -gt 90) { Write-Host "icon OK ($n white pixels)"; $global:LASTEXITCODE = 0 } else { Write-Host "icon missing ($n white pixels, edge $dark)"; $global:LASTEXITCODE = 1 }
+    if ($n -gt $b.Width * $b.Height * 0.04 -and $dark.A -gt 200 -and $dark.R -lt 70 -and $dark.B -lt 80) { Write-Host "icon OK ($n light blue pixels)"; $global:LASTEXITCODE = 0 } else { Write-Host "icon missing ($n light blue pixels, edge $dark)"; $global:LASTEXITCODE = 1 }
 }
-Step 'Build SwiftGet-Setup.exe (installs, updates, uninstalls)' {
-    Copy-Item build\SwiftGet.exe cmd\setup\payload\SwiftGet.exe -Force
-    if (Test-Path cmd\setup\payload\extension) { Remove-Item -Recurse -Force cmd\setup\payload\extension }
-    Copy-Item -Recurse extension cmd\setup\payload\extension
-    $v = (Select-String -Path main.go -Pattern 'const version = "(.+)"').Matches[0].Groups[1].Value
-    Set-Content -Path cmd\setup\payload\version.txt -Value $v -Encoding ascii
-    go build -ldflags "-w -s -H windowsgui" -o build\SwiftGet-Setup.exe .\cmd\setup
-    if ($LASTEXITCODE -ne 0) { return }
-    if ((Get-Item build\SwiftGet-Setup.exe).Length -le (Get-Item build\SwiftGet.exe).Length) { Write-Host 'SwiftGet is not inside the setup program'; $global:LASTEXITCODE = 1; return }
-    Write-Host "SwiftGet-Setup.exe $v OK"
+Step 'Build SwiftGet-Setup.exe (with yt-dlp and FFmpeg inside)' { powershell -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1 }
+Step 'SwiftGet-Setup.exe installs, its video tools work by themselves, uninstalls' {
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\check-setup.ps1 -Folder (Join-Path $out ('setup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))
 }
 Step 'Build test helpers' { go build -o build\uiharness.exe .\cmd\uiharness; if ($LASTEXITCODE -eq 0) { go build -o build\testsite.exe .\cmd\testsite } }
 Step 'Window and Chrome extension tests (robot clicks through the screen and a real Chrome)' { npx playwright test }
 
+# The fake website's port: the first one Windows lets us use (it reserves others after each restart).
+$sp = 0
+foreach ($try in 8765, 18765, 28765, 38765) {
+    try { $l = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), $try; $l.Start(); $l.Stop(); $sp = $try; break } catch { }
+}
+if (-not $sp) { Write-Host 'FAILED: no free port for the fake website' -ForegroundColor Red; exit 1 }
+
 Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
-    if (Get-Process SwiftGet -ErrorAction SilentlyContinue) { Write-Host 'Close SwiftGet first (the check needs its own copy).'; $global:LASTEXITCODE = 1; return }
     $d = Join-Path $out ('smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Force "$d\data" | Out-Null
-    @{ downloadDir = "$d\dl"; connections = 8; maxActive = 3; scanFiles = $true; askWhere = $false; noMeter = $true; welcomed = $true } | ConvertTo-Json | Set-Content "$d\data\settings.json" -Encoding ascii
-    $site = Start-Process build\testsite.exe -ArgumentList '-port', '8765' -PassThru -WindowStyle Hidden
+    @{ downloadDir = "$d\dl"; connections = 8; maxActive = 3; scanFiles = $true; askWhere = $false; noMeter = $true; keepOnFullScreen = $true; welcomed = $true } | ConvertTo-Json | Set-Content "$d\data\settings.json" -Encoding ascii
+    $site = Start-Process build\testsite.exe -ArgumentList '-port', "$sp" -PassThru -WindowStyle Hidden
     try {
         Start-Sleep -Milliseconds 500
         $env:SWIFTGET_DATA = "$d\data"
-        $env:SWIFTGET_SELFTEST = 'http://127.0.0.1:8765/file/20971520/smoke.bin'
+        $env:SWIFTGET_SELFTEST = "http://127.0.0.1:$sp/file/20971520/smoke.bin"
         $p = Start-Process build\SwiftGet.exe -PassThru
         $env:SWIFTGET_SELFTEST = ''; $env:SWIFTGET_DATA = ''
         $end = (Get-Date).AddSeconds(60)
@@ -72,7 +71,7 @@ Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
         $report = Get-Content "$d\data\selftest.txt" -Raw
         Write-Host "  window says: $report"
         if ($report -notmatch '^ok: smoke\.bin') { throw 'unexpected report' }
-        $want = (Invoke-WebRequest http://127.0.0.1:8765/sha/20971520 -UseBasicParsing).Content
+        $want = (Invoke-WebRequest "http://127.0.0.1:$sp/sha/20971520" -UseBasicParsing).Content
         $got = (Get-FileHash "$d\dl\Other\smoke.bin" -Algorithm SHA256).Hash.ToLower()
         if ($got -ne $want) { throw "file fingerprint wrong: $got vs $want" }
         Write-Host '  file fingerprint matches'
@@ -80,7 +79,9 @@ Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
         # The door for the Chrome extension: only the extension may use it.
         $ext = @{ Origin = 'chrome-extension://fcjiocjnfcpjningeabidaiokhbeilch' }
         $door = $null
-        foreach ($port in 7810, 17810, 27810) {
+        # (Only this copy's door: your own SwiftGet may be open too.)
+        $mine = @(Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue).LocalPort
+        foreach ($port in (7810, 17810, 27810 | Where-Object { $mine -contains $_ })) {
             try {
                 $r = Invoke-RestMethod "http://127.0.0.1:$port/hello" -Method Post -Headers $ext -Body '{}' -ContentType 'application/json' -TimeoutSec 3
                 if ($r.app -eq 'SwiftGet') { $door = $port; break }
@@ -93,18 +94,18 @@ Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
         catch { $refused = $_.Exception.Response.StatusCode.value__ -eq 403 }
         if (-not $refused) { throw 'the door answered a stranger' }
         Write-Host '  strangers are refused'
-        $body = @{ url = 'http://127.0.0.1:8765/file/5242880/from-chrome.bin'; referrer = 'http://127.0.0.1:8765/page'; fileName = 'from-chrome.bin' } | ConvertTo-Json
+        $body = @{ url = "http://127.0.0.1:$sp/file/5242880/from-chrome.bin"; referrer = "http://127.0.0.1:$sp/page"; fileName = 'from-chrome.bin' } | ConvertTo-Json
         $added = Invoke-RestMethod "http://127.0.0.1:$door/add" -Method Post -Headers $ext -Body $body -ContentType 'application/json'
         if (-not $added.id) { throw 'the door did not take the download' }
         $f = "$d\dl\Other\from-chrome.bin"
         $end = (Get-Date).AddSeconds(30)
         while (-not (Test-Path $f) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 300 }
         Start-Sleep -Milliseconds 500
-        $want = (Invoke-WebRequest http://127.0.0.1:8765/sha/5242880 -UseBasicParsing).Content
+        $want = (Invoke-WebRequest "http://127.0.0.1:$sp/sha/5242880" -UseBasicParsing).Content
         if (-not (Test-Path $f) -or (Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $want) { throw 'download handed over by the extension door is missing or wrong' }
         Write-Host '  a download handed over like the extension does arrived with the right fingerprint'
         # "Grab this page" from the extension: the page is taken and the window opens it.
-        $page = @{ url = 'http://127.0.0.1:8765/article'; title = 'Coffee'; html = '<html><body><article><h1>Coffee</h1><p>Grown in the highlands of Ethiopia for a very long time.</p></article></body></html>' } | ConvertTo-Json
+        $page = @{ url = "http://127.0.0.1:$sp/article"; title = 'Coffee'; html = '<html><body><article><h1>Coffee</h1><p>Grown in the highlands of Ethiopia for a very long time.</p></article></body></html>' } | ConvertTo-Json
         $g = Invoke-RestMethod "http://127.0.0.1:$door/grab" -Method Post -Headers $ext -Body $page -ContentType 'application/json'
         if (-not $g.id) { throw 'the door did not take the page for Grab' }
         Write-Host '  a page sent like the extension does was taken for Grab'

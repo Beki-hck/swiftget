@@ -27,7 +27,8 @@ type Live struct {
 
 // Msg is one message on the live line, either way:
 //
-//	app -> extension: ping; resolve {job, page, name}; cancel {job}
+//	app -> extension: ping; resolve {job, page, name}; cancel {job};
+//	  reload {version} (a newer extension is in its folder: take it)
 //	extension -> app: hello {version}; pong; note {job, text};
 //	  needYou {job, text} (a check only a person can do; the tab was brought forward);
 //	  link {job, url, referrer, cookie, userAgent, fileName};

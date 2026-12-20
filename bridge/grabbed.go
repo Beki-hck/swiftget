@@ -51,7 +51,7 @@ func (a *App) stores() (*grabStores, error) {
 		})
 	})
 	if st.err != nil {
-		return nil, errors.New("SwiftGet could not open its list of grabbed pages: " + st.err.Error())
+		return nil, errors.New("SwiftGet could not open its list of saved pages: " + st.err.Error())
 	}
 	return st, nil
 }
@@ -168,7 +168,7 @@ func (a *App) WatchPage(id string, every int) (grab.Watched, error) {
 		return grab.Watched{}, err
 	}
 	if len(s.page.Pages) > 1 {
-		return grab.Watched{}, errors.New("Watch one page at a time: grab the page again without Follow links.")
+		return grab.Watched{}, errors.New("Watch one page at a time: open the page again without Follow links.")
 	}
 	if s.fromBrowser && s.cookie != "" {
 		// A logged-in page: SwiftGet itself cannot see it later.

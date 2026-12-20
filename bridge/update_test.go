@@ -1,7 +1,9 @@
 package bridge
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/json"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -28,7 +30,7 @@ func TestUpdate(t *testing.T) {
 	sum := sha256.Sum256(setup)
 	good := hex.EncodeToString(sum[:])
 	feed := ""
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest.json":
 			fmt.Fprint(w, feed)
@@ -37,8 +39,14 @@ func TestUpdate(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	oldFeed, oldVer, oldStart, oldQuit := UpdateFeed, Version, startSetup, QuitApp
-	defer func() { UpdateFeed, Version, startSetup, QuitApp = oldFeed, oldVer, oldStart, oldQuit }()
+	oldFeed, oldVer, oldStart, oldQuit, oldKey, oldClient := UpdateFeed, Version, startSetup, QuitApp, UpdateKey, updateClient
+	defer func() {
+		UpdateFeed, Version, startSetup, QuitApp, UpdateKey, updateClient = oldFeed, oldVer, oldStart, oldQuit, oldKey, oldClient
+	}()
+	updateClient = srv.Client()
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	_, otherKey, _ := ed25519.GenerateKey(nil)
+	UpdateKey = pub
 	QuitApp = func(*App) {}
 	var started string
 	startSetup = func(path string, pid int) error { started = path; return nil }
@@ -49,8 +57,12 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("not set up: %+v %v", info, err)
 	}
 	UpdateFeed = srv.URL + "/latest.json"
+	signed := func(r Release, key ed25519.PrivateKey) string {
+		b, _ := json.Marshal(SignRelease(r, key))
+		return string(b)
+	}
 	rel := func(v, sha string) string {
-		return fmt.Sprintf(`{"version":%q,"url":%q,"sha256":%q,"notes":"Faster."}`, v, srv.URL+"/SwiftGet-Setup.exe", sha)
+		return signed(Release{Version: v, URL: srv.URL + "/SwiftGet-Setup.exe", SHA256: sha, Notes: "Faster."}, priv)
 	}
 	feed = rel("0.9.0", good)
 	if info, err := a.CheckUpdate(); err != nil || info.Newer {
@@ -73,6 +85,39 @@ func TestUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(started); string(b) != string(setup) {
 		t.Fatalf("started %q", started)
 	}
+	// Not signed, signed with another key, or changed after signing: ignored.
+	started = ""
+	good10 := Release{Version: "0.11.0", URL: srv.URL + "/SwiftGet-Setup.exe", SHA256: good, Notes: "Faster."}
+	b, _ := json.Marshal(good10)
+	changed := SignRelease(good10, priv)
+	changed.Version = "0.12.0"
+	c, _ := json.Marshal(changed)
+	for name, f := range map[string]string{"no signature": string(b), "another key": signed(good10, otherKey), "changed": string(c)} {
+		feed = f
+		if info, err := a.CheckUpdate(); err == nil || !strings.Contains(err.Error(), "not signed") || info.Newer {
+			t.Errorf("%s: %+v %v", name, info, err)
+		}
+		if err := a.InstallUpdate(); err == nil || started != "" {
+			t.Errorf("%s: installed: %v", name, err)
+		}
+	}
+	// The setup program must come over https, the feed too.
+	feed = signed(Release{Version: "0.11.0", URL: strings.Replace(srv.URL, "https://", "http://", 1) + "/SwiftGet-Setup.exe", SHA256: good}, priv)
+	if err := a.InstallUpdate(); err == nil || !strings.Contains(err.Error(), "https") || started != "" {
+		t.Errorf("http setup program: %v", err)
+	}
+	feed = rel("0.11.0", good)
+	UpdateFeed = strings.Replace(UpdateFeed, "https://", "http://", 1)
+	if _, err := a.CheckUpdate(); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Errorf("http feed: %v", err)
+	}
+	UpdateFeed = srv.URL + "/latest.json"
+	// No key: updates are not set up.
+	UpdateKey = nil
+	if info, _ := a.CheckUpdate(); info.On {
+		t.Error("updates on without a key")
+	}
+	UpdateKey = pub
 	feed = "not json"
 	if _, err := a.CheckUpdate(); err == nil {
 		t.Fatal("broken feed accepted")

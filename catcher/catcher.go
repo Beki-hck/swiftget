@@ -6,7 +6,7 @@
 //
 //	POST /hello   -> {"app":"SwiftGet","version":"..."}   (is SwiftGet running?)
 //	POST /add     body {"url","referrer","cookie","userAgent","fileName"} -> {"id":"..."}
-//	POST /grab    body {"url","title","html","cookie","userAgent"} -> {"id":"..."}   (Grab this page)
+//	POST /grab    body {"url","title","html","cookie","userAgent","mode"} -> {"id":"..."}   (Save this page / Download all game parts)
 //	POST /video/look  body VideoAsk -> what the video holds (qualities) + a token   (SwiftGet button on a video)
 //	POST /video/add   body {"token","quality"} -> {"id":"..."}
 //	POST /video/box   body {"token"} -> {}   (opens the full video box in SwiftGet's window)
@@ -36,13 +36,15 @@ const ExtensionID = "fcjiocjnfcpjningeabidaiokhbeilch"
 // same list. Keep both lists the same (extension/background.js).
 var Ports = []int{7810, 17810, 27810}
 
-// Page is a web page as the browser shows it (for "Grab this page").
+// Page is a web page as the browser shows it (for "Save this page"
+// and "Download all game parts").
 type Page struct {
 	URL       string `json:"url"`
 	Title     string `json:"title"`
 	HTML      string `json:"html"`
 	Cookie    string `json:"cookie"`
 	UserAgent string `json:"userAgent"`
+	Mode      string `json:"mode"` // "parts" = only the game parts on it
 }
 
 // VideoAsk: the SwiftGet button on a video in Chrome was clicked. Nothing is
@@ -79,7 +81,7 @@ const MaxPage = 25 << 20
 // Server answers the extension.
 type Server struct {
 	Add      func(engine.AddOptions) (string, error)
-	Grab     func(Page) (string, error) // optional: "Grab this page"
+	Grab     func(Page) (string, error) // optional: "Save this page"
 	OnCaught func(id string)            // optional: show the window, select the download
 	Live     *Live                      // optional: the live line (GET /live)
 	Video    *VideoButton               // optional: the SwiftGet button on videos

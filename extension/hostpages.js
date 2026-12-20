@@ -45,8 +45,21 @@ async function connectLive() {
 function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } }
 function simple(n) { return String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
 
+// SwiftGet was updated and brought a newer extension: load it from the folder
+// again (the same as pressing Reload in chrome://extensions). Tried once for
+// each version: when Chrome loaded this from some other folder, nothing newer
+// is there and the window says what to do.
+async function takeNewer(version) {
+  const s = await chrome.storage.local.get({ tookVersion: '' });
+  if (!version || s.tookVersion === version) return;
+  await chrome.storage.local.set({ tookVersion: version });
+  const go = () => { if (hp.jobs.size) setTimeout(go, 5000); else chrome.runtime.reload(); };
+  go();
+}
+
 async function onLive(m) {
   if (m.type === 'ping') { liveSend({ type: 'pong' }); return; }
+  if (m.type === 'reload') { takeNewer(m.version); return; }
   if (m.type === 'cancel') { endJob(m.job); return; }
   if (m.type !== 'resolve' || !m.job || !/^https?:\/\//i.test(m.page || '')) return;
   if (hp.jobs.has(m.job)) return;
@@ -94,11 +107,17 @@ async function openPageNow(url) {
   if (wins.length) return chrome.tabs.create({ url, active: false });
   const w = await chrome.windows.create({ url: [chrome.runtime.getURL('working.html'), url], state: 'minimized', focused: false });
   own.windowId = w.id;
+  own.shown = false;
+  // Both tabs are ours. (working.html was sometimes taken for an ad of the first
+  // page and closed; then the window went with the last page and came back in sight.)
+  for (const t of w.tabs) hp.pages.add(t.id);
   chrome.storage.session.set({ ownWindow: w.id }).catch(() => {});
   // Chrome sometimes shows a new window anyway: minimize it once more.
   if (w.state !== 'minimized') await chrome.windows.update(w.id, { state: 'minimized' }).catch(() => {});
-  setTimeout(() => chrome.windows.get(w.id).then((x) => x.state !== 'minimized' && x.focused === false
-    && chrome.windows.update(w.id, { state: 'minimized' })).catch(() => {}), 1000);
+  for (const ms of [300, 1000, 2500]) {
+    setTimeout(() => chrome.windows.get(w.id).then((x) => x.state !== 'minimized' && !own.shown
+      && chrome.windows.update(w.id, { state: 'minimized' })).catch(() => {}), ms);
+  }
   return w.tabs[w.tabs.length - 1];
 }
 // Nothing left for a while: our own window goes (Chrome may then close too;
@@ -190,6 +209,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.kind === 'pressed') Object.assign(lastPress, { at: Date.now(), tabId: sender.tab.id, windowId: sender.tab.windowId });
   if (msg.kind === 'pressed' && msg.sig && j.pressed.length < 20) j.pressed.push({ host: hostOf(sender.tab.url), sig: msg.sig });
   if (msg.kind === 'needYou') {
+    own.shown = true; // you have something to do there: the window stays in sight
     chrome.tabs.update(sender.tab.id, { active: true }).catch(() => {});
     chrome.windows.get(sender.tab.windowId).then((w) => chrome.windows.update(w.id,
       w.state === 'minimized' ? { state: 'normal', focused: true } : { focused: true })).catch(() => {});

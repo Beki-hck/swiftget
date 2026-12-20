@@ -7,6 +7,10 @@ playwright-report/
 cmd/setup/payload/SwiftGet.exe
 cmd/setup/payload/version.txt
 cmd/setup/payload/extension/
+cmd/setup/payload/uninstall.exe
+cmd/setup/payload/tools/
+cmd/setup/payload/LICENSE
+cmd/setup/payload/THIRD_PARTY_NOTICES.txt
 # Private notes and pictures that are not part of the public code
 CLAUDE.md
 CLAUDE.local.md

@@ -16,10 +16,9 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	p := Place{Dir: filepath.Join(root, "Programs", "SwiftGet"), StartMenu: filepath.Join(root, "Start"), Desktop: filepath.Join(root, "Desktop"),
 		RegKey: `Software\SwiftGetTest\Uninstall\SwiftGet`}
 	defer registry.DeleteKey(registry.CURRENT_USER, p.RegKey)
-	self := filepath.Join(root, "SwiftGet-Setup.exe")
-	os.WriteFile(self, bytes.Repeat([]byte("S"), 4096), 0o755)
+	unExe := bytes.Repeat([]byte("U"), 4096)
 	v1 := bytes.Repeat([]byte("1"), 8192)
-	if err := Install(p, v1, self, "0.3.0"); err != nil {
+	if err := Install(p, v1, unExe, "0.3.0"); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(p.Exe()); !bytes.Equal(b, v1) {
@@ -48,7 +47,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	v2 := bytes.Repeat([]byte("2"), 9000)
-	err = Install(p, v2, p.Uninstaller(), "0.4.0")
+	err = Install(p, v2, unExe, "0.4.0")
 	syscall.CloseHandle(h)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +55,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	if b, _ := os.ReadFile(p.Exe()); !bytes.Equal(b, v2) || p.Installed() != "0.4.0" {
 		t.Fatal("not updated")
 	}
-	if Install(p, []byte("tiny"), "", "x") == nil {
+	if Install(p, []byte("tiny"), unExe, "x") == nil || Install(p, v2, nil, "x") == nil {
 		t.Fatal("a broken setup was accepted")
 	}
 

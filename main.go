@@ -3,7 +3,9 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"embed"
+	"encoding/hex"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,10 +28,19 @@ import (
 	"swiftget/video"
 )
 
-const version = "0.9.0"
+const version = "0.9.1"
+
+// The ways to support SwiftGet (the cup in the top bar): "" = not set up yet, not shown.
+const supportCard = "" // the page that takes cards
+
+var supportWallet = bridge.Wallet{Coin: "USDT", Network: "Tron (TRC20)", Address: "TDRHB5m8Chxp1S6uhWeDVh9rhhfzbVTWKZ", Min: "1"}
 
 // updateFeed is the address of the "newest version" file for updates ("" = not set up yet).
 const updateFeed = ""
+
+// updateKey is the public key updates must be signed with (cmd/updatekey).
+// Its secret half is kept by SwiftGet's maker, never in this code.
+const updateKey = "f3d382e8fda9e9fbb47c47b9ce9eacd8f81b822c832b8e4156a37555cdc2c70a"
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -81,6 +92,10 @@ func main() {
 	app := bridge.New(m)
 	bridge.Version = version
 	bridge.UpdateFeed = updateFeed
+	bridge.SupportCard, bridge.SupportWallet = supportCard, supportWallet
+	if k, err := hex.DecodeString(updateKey); err == nil && len(k) == ed25519.PublicKeySize {
+		bridge.UpdateKey = ed25519.PublicKey(k)
+	}
 	bridge.SetTorrents(app, tor)
 	bridge.StartVideoUpdates(app, dataDir())
 	var quitting atomic.Bool // Quit from the icon's menu: really close
@@ -159,7 +174,7 @@ func main() {
 		Height:           760,
 		MinWidth:         900,
 		MinHeight:        600,
-		BackgroundColour: &options.RGBA{R: 25, G: 30, B: 41, A: 255},
+		BackgroundColour: &options.RGBA{R: 17, G: 18, B: 20, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        func(ctx context.Context) { bridge.Startup(app, ctx) },
 		// Closing the window: when chosen in Settings, SwiftGet keeps running by the clock.

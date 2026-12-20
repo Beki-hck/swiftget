@@ -10,22 +10,24 @@
 <div class="app">
   <header class="top">
     <div class="topbar">
-      <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#415775"/><path fill="#fff" transform="translate(7 7) scale(.78) translate(4 2) scale(.0625) translate(-250 -500)" d="M262 661 C300 645 345 640 380 650 C395 640 400 610 430 580 C540 490 870 500 1075 652 C950 632 760 640 600 735 C600 790 640 832 741 856 C880 905 1000 990 1086 1087 C980 1000 830 910 682 914 C660 960 700 1060 950 1322 C800 1220 620 1000 528 925 C480 1000 520 1300 588 1446 C420 1290 285 1080 295 880 C298 820 315 775 334 757 C318 715 300 690 262 661Z"/></svg>SwiftGet</div>
+      <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="#202125" stroke="#3d4046"/><path fill="none" stroke="#a8c7ff" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(4.5 4.5) scale(.86)" d="M32 8 L32 55 M12 8 L12 13 C12 27 32 25 32 39 M52 8 L52 13 C52 27 32 25 32 39 M18.5 42.5 L32 56 L45.5 42.5"/></svg>SwiftGet</div>
       <form class="omni" id="omniForm" autocomplete="off">
         <span class="omic"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg></span>
-        <input id="omni" type="text" spellcheck="false" placeholder="Paste a link, search, or grab a page" aria-label="Paste a link, search, or grab a page">
+        <input id="omni" type="text" spellcheck="false" placeholder="Paste a link, or type words to search" aria-label="Paste a link, or type words to search">
         <kbd>Ctrl+L</kbd>
         <div class="menu omnimenu" id="omniMenu" role="listbox" hidden></div>
       </form>
       <button class="btn primary" id="btnAdd" type="button" title="Add download links (Ctrl+V also works)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Add</button>
       <button class="btn icon" id="btnPauseAll" type="button" title="Pause all" aria-label="Pause all"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg></button>
       <button class="btn icon wd" id="btnWhenDone" type="button" title="When every download is done: sleep, shut down or close" aria-label="When done"></button>
+      <button class="btn icon" id="btnSupport" type="button" hidden title="Support SwiftGet" aria-label="Support SwiftGet"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.500h8.500v4a3 3 0 0 1-3 3H5.500a3 3 0 0 1-3-3zM11 7.500h1a1.800 1.800 0 0 1 0 3.600h-1M5 2v2M8 2v2"/></svg></button>
       <button class="btn icon" id="btnMore" type="button" title="More" aria-label="More" aria-haspopup="menu"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/></svg><span class="dot" id="moreDot" hidden></span></button>
       <button class="btn icon" id="btnSettings" type="button" title="Settings" aria-label="Settings"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/></svg></button>
       <div class="menu moremenu" id="moreMenu" role="menu" hidden>
         <button class="mi" id="btnSearch" type="button" role="menuitem" title="Find videos and torrents: YouTube, the Internet Archive and your search plugins">Search for videos and torrents</button>
-        <button class="mi" id="btnGrab" type="button" role="menuitem" title="Take the text, pictures, files and tables from a web page">Grab a page</button>
-        <button class="mi" id="btnGrabbed" type="button" role="menuitem" title="Search everything you grabbed, and pages you watch for changes">Grabbed pages<span class="badge" id="grabbedBadge" hidden></span></button>
+        <button class="mi" id="btnParts" type="button" role="menuitem" title="For a game in many parts: finds every part on a page and downloads them together">Download all game parts</button>
+        <button class="mi" id="btnGrab" type="button" role="menuitem" title="Save the text, pictures, files and tables of a web page">Save a web page</button>
+        <button class="mi" id="btnGrabbed" type="button" role="menuitem" title="Search the pages you saved, and pages you watch for changes">Saved pages<span class="badge" id="grabbedBadge" hidden></span></button>
         <div class="msep"></div>
         <button class="mi" id="btnResumeAll" type="button" role="menuitem">Resume all</button>
       </div>
@@ -61,6 +63,10 @@
       <div class="banner info partsbar clipbar" id="clipBar" role="status" hidden>
         <span id="clipText"></span>
         <span class="clipbtns"><button class="btn small primary" id="clipGo" type="button">Download</button><button class="btn small" id="clipNo" type="button" aria-label="No thanks">✕</button></span>
+      </div>
+      <div class="banner info partsbar clipbar" id="updBar" role="status" hidden>
+        <span id="updText"></span>
+        <span class="clipbtns"><button class="btn small primary" id="updGo" type="button">Update now</button><button class="btn small" id="updNo" type="button">Later</button></span>
       </div>
       <div class="qlist" id="qlist"></div>
       <div class="qempty" id="qempty">
@@ -109,6 +115,7 @@
   <section class="grab" id="grab" role="dialog" aria-modal="true" aria-labelledby="gTitle">
     <header class="ghead">
       <div class="gtitle"><h3 id="gTitle"></h3><div class="gsub" id="gSub"></div></div>
+      <button class="btn" id="gWhole" type="button" hidden title="Save the text, pictures, files and tables of this page instead">Save the page instead</button>
       <button class="btn" id="gWatch" type="button" hidden title="SwiftGet looks at this page now and then and shows you what changed. Nothing pops up.">Watch for changes</button>
       <button class="btn" id="gFollow" type="button" hidden title="Also read the pages this page links to">Follow links</button>
       <button class="btn icon" id="gClose" type="button" aria-label="Close" title="Close (Esc)">
@@ -116,13 +123,14 @@
       </button>
     </header>
     <div class="banner warn gnote" id="gNote" hidden></div>
+    <div class="banner info gnote ghasparts" id="gHasParts" hidden><span></span><button class="btn primary small" id="gShowParts" type="button">Download all game parts</button></div>
     <div class="chips gtabs" id="gTabs" role="tablist"></div>
     <div class="gbar" id="gBar"></div>
     <div class="gbody" id="gBody"></div>
     <footer class="gfoot" id="gFoot">
       <div class="gsave"><label for="gFolder">Save in</label><input type="text" id="gFolder" spellcheck="false"><button class="btn" id="gBrowse" type="button">Browse</button></div>
       <div class="gopts" id="gOpts"></div>
-      <div class="gend"><div class="gsum" id="gSum"></div><button class="btn" id="gCancel" type="button">Cancel</button><button class="btn primary" id="gSave" type="button">Grab</button></div>
+      <div class="gend"><div class="gsum" id="gSum"></div><button class="btn" id="gCancel" type="button">Cancel</button><button class="btn primary" id="gSave" type="button">Save</button></div>
     </footer>
   </section>
 </div>

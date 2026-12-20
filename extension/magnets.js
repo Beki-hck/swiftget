@@ -19,7 +19,7 @@
   document.addEventListener('click', (e) => {
     if (!e.isTrusted || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || e.defaultPrevented) return;
     const link = magnetOf(e);
-    if (!link) return;
+    if (!link || !(chrome.runtime && chrome.runtime.id)) return; // the extension was updated since this page opened: Chrome takes the link
     e.preventDefault();
     e.stopPropagation();
     chrome.runtime.sendMessage({ type: 'magnet', link }).then((r) => {

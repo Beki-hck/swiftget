@@ -3,11 +3,82 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf16"
 )
+
+// resource is one thing inside an exe: kind 3 = picture, 14 = icon,
+// 16 = version information, 24 = manifest.
+type resource struct {
+	kind, id uint32
+	data     []byte
+}
+
+// setupManifest makes Windows draw the setup program's boxes in today's
+// style, sharp on every screen, and without asking for an administrator.
+const setupManifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+</windowsSettings></application>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+</assembly>`
+
+// versionInfo is what Windows shows under Properties > Details.
+func versionInfo(version, what, file string) []byte {
+	le := binary.LittleEndian
+	z := func(s string) []byte {
+		var b bytes.Buffer
+		_ = binary.Write(&b, le, append(utf16.Encode([]rune(s)), 0))
+		return b.Bytes()
+	}
+	pad := func(b *bytes.Buffer) {
+		for b.Len()%4 != 0 {
+			b.WriteByte(0)
+		}
+	}
+	// A block: its size, the size of its value, text or not, its name, value, blocks inside.
+	block := func(key string, valueLen int, text uint16, value []byte, kids ...[]byte) []byte {
+		var b bytes.Buffer
+		_ = binary.Write(&b, le, []uint16{0, uint16(valueLen), text})
+		b.Write(z(key))
+		pad(&b)
+		b.Write(value)
+		for _, k := range kids {
+			pad(&b)
+			b.Write(k)
+		}
+		out := b.Bytes()
+		le.PutUint16(out, uint16(len(out)))
+		return out
+	}
+	var n [4]uint32
+	for i, p := range strings.Split(version, ".") {
+		if v, err := strconv.Atoi(p); err == nil && i < 4 {
+			n[i] = uint32(v)
+		}
+	}
+	hi, lo := n[0]<<16|n[1], n[2]<<16|n[3]
+	var fixed bytes.Buffer
+	_ = binary.Write(&fixed, le, []uint32{0xFEEF04BD, 0x10000, hi, lo, hi, lo, 0x3F, 0, 0x40004, 1, 0, 0, 0})
+	var strs [][]byte
+	for _, kv := range [][2]string{{"CompanyName", "SwiftGet"}, {"FileDescription", what}, {"FileVersion", version},
+		{"LegalCopyright", "Free software under the GNU GPL v3"}, {"OriginalFilename", file}, {"ProductName", "SwiftGet"}, {"ProductVersion", version}} {
+		strs = append(strs, block(kv[0], len([]rune(kv[1]))+1, 1, z(kv[1])))
+	}
+	return block("VS_VERSION_INFO", fixed.Len(), 0, fixed.Bytes(),
+		block("StringFileInfo", 0, 1, nil, block("040904B0", 0, 1, nil, strs...)),
+		block("VarFileInfo", 0, 1, nil, block("Translation", 4, 0, []byte{0x09, 0x04, 0xB0, 0x04})))
+}
 
 // syso wraps an .ico file as Windows resources (icon group number 3, which is
 // the one the Wails window looks for) in an object file Go links into the exe.
-func syso(ico []byte) []byte {
+func syso(ico []byte, more ...resource) []byte {
 	le := binary.LittleEndian
 	n := int(le.Uint16(ico[4:]))
 	type img struct {
@@ -28,6 +99,22 @@ func syso(ico []byte) []byte {
 		_ = binary.Write(&grp, le, uint16(i+1))
 	}
 
+	var all []resource
+	for i, im := range imgs {
+		all = append(all, resource{3, uint32(i + 1), im.data})
+	}
+	all = append(all, resource{14, 3, grp.Bytes()})
+	all = append(all, more...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].kind < all[j].kind }) // Windows wants them in order
+	var kinds []uint32
+	count := map[uint32]int{}
+	for _, r := range all {
+		if count[r.kind] == 0 {
+			kinds = append(kinds, r.kind)
+		}
+		count[r.kind]++
+	}
+
 	// Resource tree: type -> name -> language -> data.
 	const lang = 0x0409
 	var sec bytes.Buffer
@@ -41,44 +128,38 @@ func syso(ico []byte) []byte {
 	}
 	const sub = 0x80000000
 	// Sizes: a directory is 16 + 8 per entry.
-	rootSize := 16 + 8*2
-	iconTypeSize := 16 + 8*n
-	grpTypeSize := 16 + 8
-	langSize := 16 + 8
-	iconTypeAt := rootSize
-	grpTypeAt := iconTypeAt + iconTypeSize
-	langsAt := grpTypeAt + grpTypeSize // n+1 language directories
-	entriesAt := langsAt + (n+1)*langSize
-	dataAt := entriesAt + (n+1)*16
-
-	dir([][2]uint32{{3, uint32(iconTypeAt) | sub}, {14, uint32(grpTypeAt) | sub}})
-	var ie [][2]uint32
-	for i := 0; i < n; i++ {
-		ie = append(ie, [2]uint32{uint32(i + 1), uint32(langsAt+i*langSize) | sub})
+	const langSize = 16 + 8
+	at := 16 + 8*len(kinds)
+	var root [][2]uint32
+	for _, k := range kinds {
+		root = append(root, [2]uint32{k, uint32(at) | sub})
+		at += 16 + 8*count[k]
 	}
-	dir(ie)
-	dir([][2]uint32{{3, uint32(langsAt+n*langSize) | sub}})
-	for i := 0; i <= n; i++ {
+	langsAt := at
+	entriesAt := langsAt + len(all)*langSize
+	dataAt := entriesAt + len(all)*16
+
+	dir(root)
+	i := 0
+	for _, k := range kinds {
+		var es [][2]uint32
+		for ; i < len(all) && all[i].kind == k; i++ {
+			es = append(es, [2]uint32{all[i].id, uint32(langsAt+i*langSize) | sub})
+		}
+		dir(es)
+	}
+	for i := range all {
 		dir([][2]uint32{{lang, uint32(entriesAt + i*16)}})
 	}
-	blobs := make([][]byte, 0, n+1)
-	for _, im := range imgs {
-		blobs = append(blobs, im.data)
-	}
-	blobs = append(blobs, grp.Bytes())
-	at := dataAt
-	var places []int
-	for _, b := range blobs {
-		places = append(places, at)
-		at += (len(b) + 7) &^ 7
-	}
-	for i, b := range blobs {
+	at = dataAt
+	for _, r := range all {
 		relocs = append(relocs, uint32(sec.Len()))
-		_ = binary.Write(&sec, le, []uint32{uint32(places[i]), uint32(len(b)), 0, 0})
+		_ = binary.Write(&sec, le, []uint32{uint32(at), uint32(len(r.data)), 0, 0})
+		at += (len(r.data) + 7) &^ 7
 	}
-	for _, b := range blobs {
-		sec.Write(b)
-		sec.Write(make([]byte, ((len(b)+7)&^7)-len(b)))
+	for _, r := range all {
+		sec.Write(r.data)
+		sec.Write(make([]byte, ((len(r.data)+7)&^7)-len(r.data)))
 	}
 
 	// COFF object: header, one ".rsrc" section, its fix-ups, one symbol.

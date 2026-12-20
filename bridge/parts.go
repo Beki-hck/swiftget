@@ -37,14 +37,20 @@ type Pages struct {
 	once sync.Once
 
 	chrome chromeStarter // only the loop uses it
+
+	extVersion string          // the extension on the line ("" = none)
+	extAsked   map[string]bool // versions already told to take the newer one
 }
 
 // StartPages connects the live line to the download list (called by main).
 func StartPages(a *App, live *catcher.Live) *Pages {
-	p := &Pages{m: a.m, live: live, runs: map[string]*pageRun{}, stop: make(chan struct{})}
+	p := &Pages{m: a.m, live: live, runs: map[string]*pageRun{}, extAsked: map[string]bool{}, stop: make(chan struct{})}
 	live.OnMessage = p.message
 	live.OnChange = func(on bool) {
 		if !on {
+			p.mu.Lock()
+			p.extVersion = ""
+			p.mu.Unlock()
 			p.dropAll("Waiting for Chrome with the SwiftGet extension (it carries on when Chrome is open).")
 		}
 	}
@@ -119,6 +125,10 @@ func (p *Pages) tick() {
 }
 
 func (p *Pages) message(msg catcher.Msg) {
+	if msg.Type == "hello" {
+		p.hello(limitText(msg.Version, 20))
+		return
+	}
 	p.mu.Lock()
 	r := p.runs[msg.Job]
 	if r != nil && (msg.Type == "link" || msg.Type == "failed") {

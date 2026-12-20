@@ -304,12 +304,13 @@ dl.info dd.mono { font-family: Consolas, monospace; font-size: 12px; }
 .gcur { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.4em; }
 
 /* Game parts (download all parts of a set) */
+.ghasparts { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .gparts { display: flex; flex-direction: column; gap: 14px; padding: 14px 18px; }
 .gset { display: flex; flex-direction: column; gap: 10px; }
 .gset > p { margin: 0; font-size: 13px; line-height: 1.45; }
 .gsethead .gname { font: 600 17px var(--disp); }
 .gset .gbar { padding: 0; border: 0; background: none; display: flex; gap: 8px; flex-wrap: wrap; }
-.gsetlist { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.gsetlist { max-height: clamp(120px, calc(100vh - 425px), 420px); overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .gset .gend { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 .gset .gsum { flex: 1; color: var(--muted); font-size: 13px; }
 .partsbar { margin: 0 12px 8px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; flex: none; }
@@ -407,6 +408,37 @@ audio.player { background: none; }
 .grdiff .add { color: var(--good); }
 .grdiff .gone { color: var(--muted); text-decoration: line-through; }
 .grecipe { color: var(--muted); font-size: 12px; }
+
+/* Support SwiftGet (the cup in the top bar) */
+#btnSupport:hover { color: var(--accent); }
+.dialog.supportbox { width: min(640px, calc(100vw - 32px)); padding: 0; border-radius: 14px; position: relative; }
+.supportbox #dlgTitle { position: absolute; top: 22px; left: 272px; margin: 0; }
+.supportbox #dlgBtns { display: none; }
+.support { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.supleft { background: var(--base); border-right: 1px solid var(--line); border-radius: 13px 0 0 13px; padding: 26px 24px; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+.supqr { position: relative; width: 200px; background: #fff; border-radius: 12px; padding: 14px; }
+.supqr > svg { display: block; width: 100%; }
+.supmid { position: absolute; inset: 0; margin: auto; width: 38px; height: 38px; background: #fff; border-radius: 50%; display: grid; place-items: center; }
+.supcoin { display: inline-flex; width: 18px; height: 18px; flex: none; }
+.supcoin:empty { display: none; }
+.supcoin svg { width: 100%; height: 100%; }
+.supmid .supcoin { width: 28px; height: 28px; }
+.supright { padding: 58px 24px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.supx { position: absolute; top: 16px; right: 16px; }
+.supright p { margin: 0; }
+.supright .btn:not(.icon) { height: 40px; width: 100%; justify-content: center; }
+.dialog .supsub { color: #b4b6bd; }
+.supinfo { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid var(--line); }
+.supinfo dt, .supinfo dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.supinfo dt { color: var(--muted); }
+.supinfo dd { display: flex; gap: 7px; align-items: center; justify-content: flex-end; }
+.supaddr { font: 13px/1.55 Consolas, monospace; color: #b4b6bd; overflow-wrap: anywhere; user-select: text; }
+.supaddr b { color: #fff; font-weight: 700; }
+.dialog .supnote { color: var(--muted); font-size: 12.5px; text-align: center; margin-top: -4px; }
+.support.one { grid-template-columns: 1fr; }
+.support.one .supright { padding-bottom: 24px; }
+.supportbox:has(.support.one) { width: min(420px, calc(100vw - 32px)); }
+.supportbox:has(.support.one) #dlgTitle { left: 24px; }
 
 /* Send to phone */
 .phonebox { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
@@ -506,6 +538,25 @@ audio.player { background: none; }
 .tfirst:hover { color: var(--text); border-color: var(--cell2); }
 .tfirst.on { color: var(--base); background: var(--accent); border-color: var(--accent); }
 .gback { margin: 4px 0 8px; }
+/* Adding SwiftGet to Chrome: a small drawing of Chrome's page and the steps */
+.csteps { display: flex; flex-direction: column; gap: 12px; }
+.cpic { background: var(--field); border: 1px solid var(--line); border-radius: var(--r-s); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--muted); }
+.cpic .cbar { display: flex; align-items: center; gap: 8px; }
+.cpic .curl { flex: 1; min-width: 0; background: var(--raised); border-radius: 12px; padding: 4px 12px; color: var(--text); }
+.cpic .ctop, .cpic .clow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cpic .ctitle { flex: 1; font-size: 13px; }
+.cpic .cdev, .cpic .cload { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.cpic .csw { width: 26px; height: 14px; border-radius: 7px; background: var(--accent); position: relative; }
+.cpic .csw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--onacc); }
+.cpic .cbtn { border: 1px solid var(--accent); color: var(--accent); border-radius: 12px; padding: 2px 10px; }
+.cpic .cbtn.dim { border-color: var(--line2); color: var(--muted); opacity: .6; }
+.cnum { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--text); color: var(--base); font: 600 11px/18px var(--sans); text-align: center; }
+.cslist { margin: 0; padding: 0; list-style: none; counter-reset: cs; display: flex; flex-direction: column; gap: 12px; }
+.cslist li { counter-increment: cs; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: start; line-height: 1.45; }
+.cslist li::before { content: counter(cs); width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--text); color: var(--base); font: 600 11px/18px var(--sans); text-align: center; }
+.cslist li .btn { grid-column: 2; justify-self: start; }
+.cwhere { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.csteps.done .cpic, .csteps.done .cslist, .csteps.done .cwhere { display: none; }
 /* Phone remote */
 .remotebox { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin: 6px 0 12px; }
 .remotebox .qr { width: 160px; height: 160px; background: #fff; padding: 8px; border-radius: 8px; image-rendering: pixelated; }
@@ -632,3 +683,5 @@ audio.player { background: none; }
 .tgrow input { flex: 1; min-width: 200px; }
 .tgcode { font: 300 32px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 .dialog .tgbox .tgok { overflow-wrap: anywhere; font-size: 13px; font-weight: 400; }
+/* The guide's buttons stay in sight when its page is longer than the window. */
+.dialog.welcome .dlgbtns { position: sticky; bottom: -22px; margin: 22px -24px -22px; padding: 14px 24px 22px; background: var(--panel); }
