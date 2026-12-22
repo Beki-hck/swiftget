@@ -23,6 +23,7 @@ type refreshWait struct {
 	until time.Time
 	done  string // id that got its fresh link last ("" = none)
 	err   string // why the last one Chrome sent did not fit
+	busy  bool   // the link Chrome sent is being looked at
 }
 
 var refreshing refreshWait
@@ -31,6 +32,7 @@ var refreshing refreshWait
 type RefreshInfo struct {
 	Waiting bool   `json:"waiting"` // waiting for the click in Chrome
 	Done    bool   `json:"done"`    // the fresh link was taken
+	Looking bool   `json:"looking"` // the link Chrome sent is being checked
 	Error   string `json:"error"`   // the file Chrome sent was a different one
 	Page    string `json:"page"`
 }
@@ -41,7 +43,7 @@ func (a *App) RefreshPage(id string) string {
 	if !ok {
 		return ""
 	}
-	for _, p := range []string{d.Referer, d.Page} {
+	for _, p := range []string{d.From, d.Referer, d.Page} {
 		if webLink(p) {
 			return p
 		}
@@ -73,6 +75,7 @@ func (a *App) RefreshStatus(id string) RefreshInfo {
 	return RefreshInfo{
 		Waiting: refreshing.id == id && time.Now().Before(refreshing.until),
 		Done:    refreshing.done == id,
+		Looking: refreshing.id == id && refreshing.busy,
 		Error:   refreshing.err,
 	}
 }
@@ -86,29 +89,44 @@ func (a *App) CancelRefresh() {
 
 // FromChrome wraps how a download from Chrome is added: while a refresh
 // waits, the download Chrome hands over continues the old download (when it
-// is the same file); anything else is added as usual.
-func FromChrome(a *App, add func(engine.AddOptions) (string, error)) func(engine.AddOptions) (string, error) {
+// is the same file); anything else is added as usual, and caught tells the
+// window about it.
+//
+// Chrome gets its answer at once: it waits 1.5 seconds and then downloads the
+// file itself too, while looking at the fresh link can take much longer.
+func FromChrome(a *App, add func(engine.AddOptions) (string, error), caught func(id string)) func(engine.AddOptions) (string, error) {
 	return func(o engine.AddOptions) (string, error) {
 		refreshing.mu.Lock()
 		id := ""
-		if refreshing.id != "" && time.Now().Before(refreshing.until) {
+		if refreshing.id != "" && !refreshing.busy && time.Now().Before(refreshing.until) {
 			id = refreshing.id
+			refreshing.busy, refreshing.err = true, ""
 		}
 		refreshing.mu.Unlock()
 		if id == "" {
 			return add(o)
 		}
-		if err := a.m.ChangeLinkWith(id, o); err != nil {
+		go func() {
+			err := a.m.ChangeLinkWith(id, o)
 			refreshing.mu.Lock()
-			refreshing.err = strings.TrimSpace(err.Error())
+			refreshing.busy = false
+			if refreshing.id == id {
+				if err == nil {
+					refreshing.id, refreshing.done = "", id
+				} else {
+					refreshing.err = strings.TrimSpace(err.Error())
+				}
+			}
 			refreshing.mu.Unlock()
-			return add(o) // a different file: it is still a download the person wanted
-		}
-		refreshing.mu.Lock()
-		if refreshing.id == id {
-			refreshing.id, refreshing.done, refreshing.err = "", id, ""
-		}
-		refreshing.mu.Unlock()
+			if err == nil {
+				return
+			}
+			// A different file: it is still a download the person wanted.
+			engine.Logf("the link from Chrome did not fit #%s: %v", id, err)
+			if n, err := add(o); err == nil && caught != nil {
+				caught(n)
+			}
+		}()
 		return id, nil
 	}
 }

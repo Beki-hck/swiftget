@@ -70,7 +70,7 @@ function baseName(p) {
 }
 
 // send hands one link to SwiftGet. Returns true if SwiftGet took it.
-async function send(url, referrer, fileName) {
+async function send(url, referrer, fileName, from) {
   const port = await findSwiftGet();
   if (!port) return false;
   const body = {
@@ -79,6 +79,7 @@ async function send(url, referrer, fileName) {
     cookie: await cookieHeader(url),
     userAgent: navigator.userAgent,
     fileName: fileName || '',
+    from: /^https?:/i.test(from || '') ? from : '',
   };
   let r;
   try { r = await post(port, '/add', body); } catch { return false; }
@@ -112,12 +113,22 @@ function isTorrentFile(item) {
   return /\.torrent$/i.test(baseName(item.filename) || '') || /bittorrent/i.test(item.mime || '');
 }
 
+// The page the download was clicked on. Chrome's own "referrer" is often only
+// the site's front page; the tab in front is taken when it is that same site.
+async function pageOf(item) {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab && !tab.incognito && new URL(tab.url).origin === new URL(item.referrer).origin) return tab.url;
+  } catch { /* not known */ }
+  return item.referrer || '';
+}
+
 async function handle(item) {
   const p = await prefs();
   if (!p.enabled || !catchable(item)) return false;
   const url = item.finalUrl || item.url;
   // A .torrent file opens SwiftGet's torrent box; if that fails, Chrome keeps it.
-  const taken = isTorrentFile(item) ? await sendTorrent(url) : await send(url, item.referrer, baseName(item.filename));
+  const taken = isTorrentFile(item) ? await sendTorrent(url) : await send(url, item.referrer, baseName(item.filename), await pageOf(item));
   if (!taken) return false;
   try { await chrome.downloads.cancel(item.id); } catch { /* already gone */ }
   try { await chrome.downloads.erase({ id: item.id }); } catch { /* fine */ }

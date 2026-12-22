@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -583,7 +584,7 @@ func (m *Manager) AddWith(o AddOptions) (string, error) {
 	}
 	d := &Download{ID: newID(), URL: rawURL, Size: -1, Status: StatusWaiting, Added: time.Now(),
 		Referer: clean(o.Referer, 4096), Cookie: clean(o.Cookie, 32768), UserAgent: clean(o.UserAgent, 512),
-		NameHint: clean(o.FileName, 1024)}
+		NameHint: clean(o.FileName, 1024), From: clean(o.From, 4096)}
 	if d.Cookie != "" {
 		d.CookieHost = strings.ToLower(u.Hostname())
 	}
@@ -795,6 +796,28 @@ func (m *Manager) ChangeLink(id, newURL string) error {
 	return m.ChangeLinkWith(id, AddOptions{URL: newURL})
 }
 
+// fromChrome: the extension sent it (it always says which browser it is).
+func (o AddOptions) fromChrome() bool { return o.UserAgent != "" }
+
+var copyNumber = regexp.MustCompile(` ?\(\d+\)$`)
+
+// sameName: one of these names is the download's own, apart from a "(1)".
+func sameName(d *Download, names ...string) bool {
+	plain := func(s string) string {
+		s = strings.ToLower(cleanFileName(s))
+		ext := filepath.Ext(s)
+		return copyNumber.ReplaceAllString(strings.TrimSuffix(s, ext), "") + ext
+	}
+	for _, have := range []string{d.FileName, d.NameHint, d.Suggested} {
+		for _, n := range names {
+			if have != "" && n != "" && plain(have) == plain(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ChangeLinkWith is ChangeLink with what Chrome sent along (page, cookies,
 // browser name), as IDM's "Refresh download address" does: the person opens
 // the page again and clicks the download there. A running download is paused
@@ -822,7 +845,12 @@ func (m *Manager) ChangeLinkWith(id string, o AddOptions) error {
 		m.mu.Unlock()
 		return errors.New("This download is already finished.")
 	}
-	if d.Status == StatusRunning || d.Status == StatusChecking {
+	if !o.fromChrome() && newURL == d.URL {
+		m.mu.Unlock()
+		return errors.New("This is the link it already has. Open the page the download came from, copy a new link there and paste it here.")
+	}
+	wasRunning := d.Status == StatusRunning || d.Status == StatusChecking
+	if wasRunning {
 		j := m.jobs[id]
 		m.mu.Unlock()
 		m.Pause(id)
@@ -838,6 +866,10 @@ func (m *Manager) ChangeLinkWith(id string, o AddOptions) error {
 		if d == nil {
 			m.mu.Unlock()
 			return errors.New("That download is not in the list any more.")
+		}
+		if d.Status == StatusDone {
+			m.mu.Unlock()
+			return errors.New("This download is already finished.")
 		}
 	}
 	if d.Status != StatusPaused && d.Status != StatusError && d.Status != StatusWaiting && d.Status != StatusLink {
@@ -860,10 +892,12 @@ func (m *Manager) ChangeLinkWith(id string, o AddOptions) error {
 	m.mu.Unlock()
 
 	putBack := func() {
-		if before != StatusPaused && before != StatusError {
-			d.Status = StatusWaiting
-		} else {
-			d.Status = before
+		if d.Status != StatusPaused {
+			return // started, paused or removed by the person meanwhile
+		}
+		d.Status = before
+		if wasRunning {
+			d.Status = StatusWaiting // it was running: it goes on with the old link
 		}
 		m.scheduleLocked()
 	}
@@ -876,18 +910,56 @@ func (m *Manager) ChangeLinkWith(id string, o AddOptions) error {
 		putBack()
 		return errors.New(friendly(err))
 	}
-	if oldSize > 0 && info.Size != oldSize {
+	if m.find(id) == nil {
+		return errors.New("That download is not in the list any more.")
+	}
+	if d.Status != StatusPaused {
+		return errors.New("The download was started while the link was being checked. Pause it and try again.")
+	}
+	if info.HTML {
+		putBack()
+		return errors.New("This link opens a web page, not the file. Copy the link of the download button itself, or use Open the page in Chrome.")
+	}
+	done := d.Downloaded()
+	switch {
+	case oldSize > 0 && info.Size == oldSize:
+	case done == 0 || oldSize <= 0:
+		// Nothing to carry on with, so a new copy of the file may have another
+		// size (a site that makes the file again). A click in Chrome could be
+		// any download, so there the name has to be the same.
+		if o.fromChrome() && !sameName(d, info.FileName, o.FileName) {
+			putBack()
+			return errors.New("This is a different file (the name does not match).")
+		}
+		d.Segments, d.Size = nil, -1
+		done = 0
+	case info.Size < 0:
+		putBack()
+		return errors.New("This site does not say how big the file is, so SwiftGet cannot be sure it is the same one. Add it as a new download instead.")
+	default:
 		putBack()
 		return errors.New("This link is for a different file (the size does not match), so it cannot continue the old download. Add it as a new download instead.")
 	}
+	if !info.Resumable && done > restartMax {
+		putBack()
+		return errors.New("This link can only start the file from the beginning, and a lot of it is already here. Add it as a new download if you want that.")
+	}
+	Logf("#%s got a fresh link: %s (%s of it is here)", d.ID, newURL, sizeLog(done))
 	d.URL = newURL
+	d.relinked = done > 0 // the size is enough: a fresh link often has new marks (ETag, date)
 	d.FinalURL = info.FinalURL
 	d.ETag = info.ETag
 	d.LastModified = info.LastModified
 	d.Resumable = info.Resumable
 	d.Referer, d.UserAgent, d.Cookie, d.CookieHost = hdr.Referer, hdr.UserAgent, hdr.Cookie, hdr.CookieHost
 	d.Error = ""
-	d.Note = "Link changed. It carries on from where it stopped."
+	d.Note = "Got a fresh link. It starts from the beginning."
+	if done > 0 && info.Resumable {
+		d.Note = "Got a fresh link. It carries on from where it stopped."
+	}
+	if o.From != "" {
+		d.From = o.From
+	}
 	d.Status = StatusWaiting
 	m.scheduleLocked()
 	m.requestSave()

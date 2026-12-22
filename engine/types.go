@@ -85,6 +85,9 @@ type Download struct {
 	UserAgent   string `json:"userAgent,omitempty"`
 	NameHint    string `json:"nameHint,omitempty"` // the name the browser chose
 	FromBrowser bool   `json:"fromBrowser,omitempty"`
+	// From is the page in front in Chrome when the download was clicked (Referer
+	// is often only the site's front page). Refresh link opens it again.
+	From string `json:"from,omitempty"`
 
 	// Suggested is the name the server gave, found while the user chooses
 	// where to save the file.
@@ -122,6 +125,7 @@ type AddOptions struct {
 	Cookie    string `json:"cookie"`
 	UserAgent string `json:"userAgent"`
 	FileName  string `json:"fileName"`
+	From      string `json:"from"` // the page it was clicked on (never sent to a site)
 
 	// Ask holds the download until the user chooses where to save it (only if
 	// "Ask where to save" is on in Settings). Never set by the browser itself.

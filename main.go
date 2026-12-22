@@ -184,7 +184,7 @@ func main() {
 	// The door for the browser extension (only it may use it; see catcher).
 	live := &catcher.Live{}
 	pages := bridge.StartPages(app, live)
-	cs := &catcher.Server{Add: bridge.FromChrome(app, askFirst(m)), Version: version, OnCaught: func(id string) { bridge.Caught(app, id) }, Live: live,
+	cs := &catcher.Server{Add: bridge.FromChrome(app, askFirst(m), func(id string) { bridge.Caught(app, id) }), Version: version, OnCaught: func(id string) { bridge.Caught(app, id) }, Live: live,
 		Show: app.ShowWindow,
 		Grab: func(p catcher.Page) (string, error) {
 			id, err := bridge.StoreBrowserPage(app, bridge.BrowserPage(p))

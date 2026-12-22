@@ -82,7 +82,7 @@ const pageHTML = `<!doctype html><html><head><title>Test downloads</title></head
 <li><a id="ask" href="/file/2097152/holiday.mp4">holiday.mp4 (2 MB, asks where to save)</a></li>
 <li><a id="article" href="/article">An article to grab</a></li>
 <li><a id="refreshSlow" href="/file/12582912/refresh.bin?rate=65536">refresh.bin (12 MB, slow link)</a></li>
-<li><a id="refreshFresh" href="/file/12582912/refresh.bin?fresh=1">refresh.bin (the same file, a fresh link)</a></li>
+<li><a id="refreshFresh" href="/file/12582912/refresh.bin?fresh=1&wait=2500">refresh.bin (the same file, a fresh link)</a></li>
 </ul></body></html>`
 
 func main() {
@@ -120,6 +120,9 @@ func main() {
 		if err != nil || n < 0 || n > 1<<31 {
 			http.NotFound(w, r)
 			return
+		}
+		if ms, _ := strconv.Atoi(r.URL.Query().Get("wait")); ms > 0 && ms <= 10000 {
+			time.Sleep(time.Duration(ms) * time.Millisecond) // a site that is slow to answer
 		}
 		b := data(n)
 		w.Header().Set("ETag", fmt.Sprintf(`"%d"`, n))

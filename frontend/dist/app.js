@@ -1117,12 +1117,11 @@ function askDuplicates(lines, dups) {
 // open the download's page in Chrome and click the download there again.
 const canRefresh = (v) => !v.video && !v.torrent && !v.page && ['running', 'waiting', 'paused', 'error'].includes(v.status);
 async function openChangeLink(id) {
-  const v = snap.downloads.find((x) => x.id === id);
   const page = await api().RefreshPage(id).catch(() => '');
   const p = el('p', '', 'When a link stops working (it ran out, or the site gives an error), give the download a fresh link to the same file. It carries on from where it stopped.');
   const l1 = el('label', '', 'Paste a fresh link'); l1.htmlFor = 'rfLink';
   const inp = el('input'); inp.type = 'text'; inp.id = 'rfLink'; inp.spellcheck = false;
-  inp.value = v ? v.url : '';
+  inp.placeholder = 'https://…'; // empty on purpose: the old link is the one that stopped working
   const nodes = [p, l1, inp];
   let timer = null;
   if (page) {
@@ -1136,8 +1135,9 @@ async function openChangeLink(id) {
       timer = setInterval(async () => {
         if (!$('#rfWait')) { clearInterval(timer); return; }
         const st = await api().RefreshStatus(id);
-        if (st.done) { clearInterval(timer); closeDialog(); toast('Got a fresh link. It carries on from where it stopped.'); refreshSoon(); return; }
-        wait.textContent = st.error ? 'That file was a different one (' + st.error.replace(/\.$/, '') + '). It was added as its own download; click the right one.'
+        if (st.done) { clearInterval(timer); closeDialog(); toast('Got a fresh link.'); refreshSoon(); return; }
+        wait.textContent = st.looking ? 'Got a link from Chrome. Checking that it is the same file…'
+          : st.error ? 'That file was a different one (' + st.error.replace(/\.$/, '') + '). It was added as its own download; click the right one.'
           : st.waiting ? 'Waiting for you to click the download in Chrome…' : 'Stopped waiting. Open the page again to try once more.';
         if (!st.waiting) { go.disabled = false; }
       }, 500);
@@ -1149,8 +1149,9 @@ async function openChangeLink(id) {
   const btns = openDialog('Refresh link', nodes, [
     ['Cancel', '', () => { clearInterval(timer); call(api().CancelRefresh()); }],
     ['Use this link', 'primary', async () => {
+      if (!inp.value.trim()) { dialogError('Paste a fresh link first.'); return true; }
       btns[1].disabled = true;
-      try { await api().ChangeLink(id, inp.value); clearInterval(timer); call(api().CancelRefresh()); toast('Link changed. It carries on from where it stopped.'); return false; }
+      try { await api().ChangeLink(id, inp.value); clearInterval(timer); call(api().CancelRefresh()); toast('Got a fresh link.'); return false; }
       catch (e) { dialogError(String(e)); return true; }
       finally { btns[1].disabled = false; }
     }],

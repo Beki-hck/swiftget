@@ -173,10 +173,11 @@ func main() {
 	if *catchPort != 0 {
 		live := &catcher.Live{}
 		bridge.StartPages(app, live)
-		cs := &catcher.Server{Show: func() { clipMu.Lock(); opened = append(opened, "(shown)"); clipMu.Unlock() }, Live: live, Add: bridge.FromChrome(app, func(o engine.AddOptions) (string, error) { o.Ask = true; return m.AddWith(o) }), Version: "harness", OnCaught: func(id string) {
+		caught := func(id string) {
 			b, _ := json.Marshal(id)
 			broadcast(append([]byte("caught\n"), b...))
-		}, Grab: func(p catcher.Page) (string, error) {
+		}
+		cs := &catcher.Server{Show: func() { clipMu.Lock(); opened = append(opened, "(shown)"); clipMu.Unlock() }, Live: live, Add: bridge.FromChrome(app, func(o engine.AddOptions) (string, error) { o.Ask = true; return m.AddWith(o) }, caught), Version: "harness", OnCaught: caught, Grab: func(p catcher.Page) (string, error) {
 			id, err := bridge.StoreBrowserPage(app, bridge.BrowserPage(p))
 			if err == nil {
 				b, _ := json.Marshal(id)

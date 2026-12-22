@@ -309,7 +309,9 @@ test('Refresh link: open the page again in Chrome, click the download, and the o
   await expect(ui.locator('#dMap i.c1').first()).toBeVisible({ timeout: 15000 }); // it is downloading
   await ui.click('#btnRefresh');
   await expect(ui.locator('#dlgTitle')).toHaveText('Refresh link');
-  await expect(ui.locator('#rfLink')).toHaveValue(/refresh\.bin\?rate=/);
+  await expect(ui.locator('#rfLink')).toHaveValue(''); // not the old link, which looked like a fresh one
+  await ui.locator('#dlgBtns button', { hasText: 'Use this link' }).click();
+  await expect(ui.locator('#dlg')).toContainText('Paste a fresh link first');
   await ui.click('#rfPage');
   await expect(ui.locator('#rfWait')).toContainText('Waiting for you to click');
   const opened = await (await fetch(`http://127.0.0.1:${UI}/opened`)).json();
@@ -317,7 +319,7 @@ test('Refresh link: open the page again in Chrome, click the download, and the o
   await ui.screenshot({ path: path.join(OUT, 'ext-5-refresh-wait.png') });
   // The person clicks the download on the page again.
   await web.bringToFront();
-  await web.click('#refreshFresh');
+  await web.click('#refreshFresh'); // this site needs 2.5 s to answer; Chrome waits only 1.5 s for SwiftGet
   await ui.bringToFront();
   await expect(ui.locator('#veil')).toBeHidden({ timeout: 30000 });
   await expect(ui.locator('#toast')).toContainText('Got a fresh link');
