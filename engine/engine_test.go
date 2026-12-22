@@ -6,6 +6,7 @@ package engine
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -30,11 +31,21 @@ type fakeSite struct {
 	data        []byte
 	etag        string
 	noRange     bool  // server ignores Range (always sends the whole file)
-	noLength    bool  // with noRange: no Content-Length (size unknown)
-	dropAfter   int64 // cut each answer after this many bytes (0 = never)
-	rate        int   // bytes per second per answer (0 = full speed)
-	slowStart   bool  // only answers that start at byte 0 are slowed down
-	failFirst   int32 // first N requests get "503 busy"
+	probeOnly   bool  // says it sends parts ("bytes=0-0"), then sends the whole file for every part
+	maxAtOnce   int32 // more connections than this get refuseWith
+	refuseWith  int
+	noBrowsers  bool // 403 for anything that calls itself a browser
+	noAsk       int  // any Range question is answered with this code
+	gzipped     bool // packs the answer though it was asked not to
+	oneGo       bool // sends the whole file (200) for a Range that starts at byte 0
+	active      atomic.Int32
+	partsOff    atomic.Bool // from now on like probeOnly
+	pageAfter   int32       // with probeOnly: this many answers, then a web page instead of the file (0 = never)
+	noLength    bool        // with noRange: no Content-Length (size unknown)
+	dropAfter   int64       // cut each answer after this many bytes (0 = never)
+	rate        int         // bytes per second per answer (0 = full speed)
+	slowStart   bool        // only answers that start at byte 0 are slowed down
+	failFirst   int32       // first N requests get "503 busy"
 	hangOnce    atomic.Bool
 	status      int // answer every request with this code
 	disposition string
@@ -137,7 +148,36 @@ func (s *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rate = 0
 	}
 	lw := &limitedWriter{ResponseWriter: w, site: s, rate: rate, hang: hang}
-	if s.noRange {
+	if s.noBrowsers && strings.Contains(r.UserAgent(), "Mozilla") {
+		w.WriteHeader(403)
+		return
+	}
+	if s.noAsk != 0 && r.Header.Get("Range") != "" {
+		w.WriteHeader(s.noAsk)
+		return
+	}
+	if s.maxAtOnce > 0 && r.Header.Get("Range") != "bytes=0-0" {
+		n := s.active.Add(1)
+		defer s.active.Add(-1)
+		if n > s.maxAtOnce {
+			w.WriteHeader(s.refuseWith)
+			return
+		}
+	}
+	if s.gzipped {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Type", "text/plain")
+		z := gzip.NewWriter(w)
+		_, _ = z.Write(data)
+		_ = z.Close()
+		return
+	}
+	if s.pageAfter > 0 && s.requests.Load() > int64(s.pageAfter) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><body>This link has run out</body></html>"))
+		return
+	}
+	if s.noRange || (s.oneGo && r.Header.Get("Range") != "bytes=0-0") || ((s.probeOnly || s.partsOff.Load()) && r.Header.Get("Range") != "bytes=0-0") {
 		if !s.noLength {
 			w.Header().Set("Content-Length", fmt.Sprint(len(data)))
 		}
@@ -435,6 +475,152 @@ func TestNoResumeServer(t *testing.T) {
 	d := mustFinish(t, m, id, site.data, 20*time.Second)
 	if d.Resumable || len(d.Segments) != 1 {
 		t.Fatalf("expected one connection without resume, got resumable=%v parts=%d", d.Resumable, len(d.Segments))
+	}
+}
+
+// iLovePDF: the first answer promised parts, then every part was
+// answered with the whole file. It failed; now it is fetched in one piece.
+func TestSiteThatOnlyClaimsToSendParts(t *testing.T) {
+	site := &fakeSite{probeOnly: true}
+	site.set(newData(700 << 10))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 14)
+	id := add(t, m, srv.URL+"/sales guide.pdf")
+	d := mustFinish(t, m, id, site.data, 20*time.Second)
+	if d.Resumable || len(d.Segments) != 1 || !strings.Contains(d.Note, "one piece") {
+		t.Fatalf("resumable=%v parts=%d note=%q", d.Resumable, len(d.Segments), d.Note)
+	}
+}
+
+// Paused half-way and resumed, the same site still gives a whole file.
+func TestSiteThatOnlyClaimsToSendPartsPaused(t *testing.T) {
+	site := &fakeSite{probeOnly: true, rate: 512 << 10}
+	site.set(newData(1 << 20))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 8)
+	id := add(t, m, srv.URL+"/f.bin")
+	waitFor(t, "30% done", 20*time.Second, func() bool { return progress(m, id) > 0.3 })
+	m.Pause(id)
+	if d, _ := m.Wait(id, 10*time.Second); d.Status != StatusPaused {
+		t.Fatalf("status %s", d.Status)
+	}
+	m.Resume(id)
+	mustFinish(t, m, id, site.data, 30*time.Second)
+}
+
+// With a lot on disk already it is not thrown away: the person is told, and
+// Resume carries on once the site sends parts again.
+func TestMuchOnDiskIsKeptWhenPartsStop(t *testing.T) {
+	old := restartMax
+	restartMax = 100 << 10
+	defer func() { restartMax = old }()
+	site := &fakeSite{rate: 256 << 10, dropAfter: 150 << 10}
+	site.set(newData(2 << 20))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 2)
+	t.Cleanup(m.Close)
+	id := add(t, m, srv.URL+"/f.bin")
+	waitFor(t, "15% done", 20*time.Second, func() bool { return progress(m, id) > 0.15 })
+	site.partsOff.Store(true)
+	d, _ := m.Wait(id, 20*time.Second)
+	if d.Status != StatusError || !strings.Contains(d.Error, "Press Resume") || d.Downloaded() < 100<<10 {
+		t.Fatalf("status=%s error=%q on disk=%d", d.Status, d.Error, d.Downloaded())
+	}
+	site.partsOff.Store(false)
+	m.Resume(id)
+	mustFinish(t, m, id, site.data, 40*time.Second)
+}
+
+// A page ("this link has run out") must never be saved as the file.
+func TestPageInsteadOfTheFileIsNotSaved(t *testing.T) {
+	site := &fakeSite{probeOnly: true, pageAfter: 1}
+	site.set(newData(700 << 10))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 8)
+	id := add(t, m, srv.URL+"/f.pdf")
+	d, _ := m.Wait(id, 20*time.Second)
+	if d.Status != StatusError || d.SavedAs != "" || !strings.Contains(d.Error, "web page") {
+		t.Fatalf("status=%s saved=%q error=%q", d.Status, d.SavedAs, d.Error)
+	}
+}
+
+// iLovePDF again: a small file is asked for as one part, and the site answers
+// with the whole file. That answer is used: one question, one answer.
+func TestWholeFileForTheOnlyPartIsTaken(t *testing.T) {
+	site := &fakeSite{oneGo: true}
+	site.set(newData(20 << 10)) // one part
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 14)
+	id := add(t, m, srv.URL+"/small.pdf")
+	mustFinish(t, m, id, site.data, 20*time.Second)
+	if n := site.requests.Load(); n != 2 {
+		t.Fatalf("%d requests, want 2 (the question and the file)", n)
+	}
+}
+
+// Sites that allow only a few connections refuse the others in several ways.
+func TestSiteAllowsOnlyAFewConnections(t *testing.T) {
+	for _, code := range []int{403, 429, 503, 509} {
+		for _, most := range []int32{1, 3} {
+			site := &fakeSite{maxAtOnce: most, refuseWith: code, rate: 600 << 10}
+			site.set(newData(1 << 20))
+			srv := startSite(t, site)
+			m := newManager(t, t.TempDir(), 14)
+			id := add(t, m, srv.URL+"/f.bin")
+			mustFinish(t, m, id, site.data, 40*time.Second)
+			m.Close()
+		}
+	}
+}
+
+// Some sites refuse the question for a part, but give the file.
+func TestSiteThatRefusesTheQuestion(t *testing.T) {
+	for _, code := range []int{400, 403, 405, 416, 500, 501} {
+		site := &fakeSite{noAsk: code}
+		site.set(newData(300 << 10))
+		srv := startSite(t, site)
+		m := newManager(t, t.TempDir(), 8)
+		id := add(t, m, srv.URL+"/f.bin")
+		mustFinish(t, m, id, site.data, 20*time.Second)
+	}
+}
+
+// SourceForge and w3.org refuse a program that calls itself a browser.
+func TestSiteThatRefusesABrowserName(t *testing.T) {
+	site := &fakeSite{noBrowsers: true, rate: 1 << 20}
+	site.set(newData(1 << 20))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 8)
+	id := add(t, m, srv.URL+"/f.exe")
+	waitFor(t, "20% done", 20*time.Second, func() bool { return progress(m, id) > 0.2 })
+	m.Pause(id)
+	m.Wait(id, 10*time.Second)
+	m.Resume(id)
+	if d := mustFinish(t, m, id, site.data, 20*time.Second); !d.Resumable {
+		t.Fatal("should still use many connections")
+	}
+}
+
+// A server that packs the file though asked not to: the real file is saved.
+func TestPackedAnswerIsUnpacked(t *testing.T) {
+	site := &fakeSite{gzipped: true}
+	site.set(bytes.Repeat([]byte("tea leaves "), 30000))
+	srv := startSite(t, site)
+	m := newManager(t, t.TempDir(), 8)
+	id := add(t, m, srv.URL+"/notes.txt")
+	mustFinish(t, m, id, site.data, 20*time.Second)
+}
+
+func TestNamesWithoutQuotes(t *testing.T) {
+	for in, want := range map[string]string{
+		"attachment; filename=sales guide.pdf":              "sales guide.pdf",
+		"attachment; filename=sales guide (1).pdf; size=12": "sales guide (1).pdf",
+		`attachment; filename="tea; leaf.pdf"`:              "tea; leaf.pdf",
+		"attachment; filename=\"\u1270\u1235\u134b.pdf\"":   "\u1270\u1235\u134b.pdf",
+	} {
+		if got := fileNameFrom(in, "https://x.com/v1/download/abc", "application/pdf"); got != want {
+			t.Errorf("%q gives %q, want %q", in, got, want)
+		}
 	}
 }
 

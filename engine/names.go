@@ -7,17 +7,22 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
 // fileNameFrom picks a file name: first from the server's Content-Disposition
 // header, then from the address, then from the content type.
+var looseName = regexp.MustCompile(`(?i)\bfilename\s*=\s*(?:"([^"]*)"|([^;]+))`)
+
 func fileNameFrom(contentDisposition, finalURL, contentType string) string {
 	name := ""
 	if contentDisposition != "" {
 		if _, params, err := mime.ParseMediaType(contentDisposition); err == nil {
 			name = params["filename"] // ParseMediaType already decodes filename*=UTF-8''...
+		} else if m := looseName.FindStringSubmatch(contentDisposition); m != nil {
+			name = strings.TrimSpace(m[1] + m[2]) // filename=sales guide.pdf (no quotes, or odd letters)
 		}
 	}
 	if name == "" {

@@ -59,6 +59,19 @@ func (f *Telegram) LastTo(chat int64) (string, any) {
 	return "", nil
 }
 
+// KeysOf is the buttons under the newest message to a chat with this text in it.
+func (f *Telegram) KeysOf(chat int64, text string) any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.sent) - 1; i >= 0; i-- {
+		t, _ := f.sent[i]["text"].(string)
+		if c, _ := f.sent[i]["chat_id"].(float64); int64(c) == chat && strings.Contains(t, text) {
+			return f.sent[i]["reply_markup"]
+		}
+	}
+	return nil
+}
+
 // LastAnswer is the newest little note shown after a button press.
 func (f *Telegram) LastAnswer() string {
 	f.mu.Lock()

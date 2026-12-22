@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,7 @@ type worker struct {
 	bytes   atomic.Int64
 	speed   float64 // guarded by Manager.mu
 	retries int     // guarded by Manager.mu
+	gotData bool    // guarded by Manager.mu: the site gives this connection data
 }
 
 // job is one download while it is running. Fields marked "mu" are guarded by
@@ -49,6 +51,7 @@ type job struct {
 	bytes    atomic.Int64
 	finished chan struct{}
 	began    time.Time // when this run started (for the log)
+	page     bool      // the link is a web page from the start, saved as one (set in prepare)
 
 	conns   int
 	scan    bool
@@ -270,6 +273,13 @@ func (j *job) prepare() error {
 		return err
 	}
 
+	j.page = info.HTML
+	if info.OwnName {
+		m.mu.Lock()
+		d.UserAgent = ownName // the parts are asked for in the same way
+		m.mu.Unlock()
+	}
+
 	// A web page where a file was expected: a file host's page, not the file.
 	if info.HTML {
 		m.mu.Lock()
@@ -404,8 +414,35 @@ func (j *job) prepare() error {
 	return nil
 }
 
-// download runs the connections until every part is on disk.
+// restartMax: at most this much is thrown away to start again in one piece by
+// itself. Someone with more on disk keeps it, and is told instead.
+var restartMax int64 = 64 << 20
+
+// download gets the whole file. Some sites (iLovePDF) say they can send
+// parts, and then send the whole file for every part: that file is fetched
+// again in one piece, over one connection, instead of failing.
 func (j *job) download() error {
+	err := j.downloadParts()
+	if err == nil || !errors.Is(err, errNoResume) {
+		return err
+	}
+	m, d := j.m, j.d
+	m.mu.Lock()
+	if !d.Resumable || d.Size <= 0 || d.Downloaded() > restartMax || j.ctx.Err() != nil {
+		m.mu.Unlock()
+		return err
+	}
+	d.Resumable = false
+	d.Segments = []Segment{{Start: 0, End: d.Size - 1}}
+	d.Note = "This site only sends the file in one piece, so one connection is used."
+	m.mu.Unlock()
+	Logf("#%s the site does not really send parts: getting the file in one piece", d.ID)
+	m.requestSave()
+	return j.downloadParts()
+}
+
+// downloadParts runs the connections until every part is on disk.
+func (j *job) downloadParts() error {
 	m, d := j.m, j.d
 	m.mu.Lock()
 	if j.empty || d.SavedAs != "" {
@@ -441,7 +478,11 @@ func (j *job) download() error {
 				if idx < 0 {
 					return
 				}
-				if err := j.fillPart(workCtx, w, idx, multi); err != nil {
+				err := j.fillPart(workCtx, w, idx, multi)
+				if err == errLeave {
+					return // the others finish the file
+				}
+				if err != nil {
 					errOnce.Do(func() { firstErr = err; stopWork() })
 					return
 				}
@@ -539,11 +580,18 @@ func (j *job) fillPart(ctx context.Context, w *worker, idx int, multi bool) erro
 		if ctx.Err() != nil {
 			return nil
 		}
-		if isFatal(err) {
-			return err
-		}
 		if got > 0 {
 			attempts = 0
+		}
+		// Many sites allow only a few connections and refuse the rest, while
+		// the file itself is fine: the refused one leaves, the others go on.
+		refused := multi && got == 0 && tooMany(err)
+		if refused && attempts >= 2 && j.leave(w) {
+			Logf("#%s the site refuses connection %d (%v): going on with fewer", d.ID, idx+1, err)
+			return errLeave
+		}
+		if isFatal(err) && !(refused && attempts < 3 && j.othersAtWork(w)) {
+			return err
 		}
 		attempts++
 		m.mu.Lock()
@@ -551,6 +599,10 @@ func (j *job) fillPart(ctx context.Context, w *worker, idx int, multi bool) erro
 		d.Retries++
 		m.mu.Unlock()
 		if attempts > m.opt.MaxRetries {
+			if multi && j.leave(w) {
+				Logf("#%s connection %d keeps failing (%v): going on with fewer", d.ID, idx+1, err)
+				return errLeave
+			}
 			Logf("#%s connection %d gave up after %d tries: %v", d.ID, idx+1, attempts, err)
 			return err
 		}
@@ -561,6 +613,41 @@ func (j *job) fillPart(ctx context.Context, w *worker, idx int, multi bool) erro
 			return nil
 		}
 	}
+}
+
+// errLeave: this connection stops, the others finish the file.
+var errLeave = errors.New("this connection is not needed")
+
+// tooMany: an answer sites give to the connections they do not want.
+func tooMany(err error) bool {
+	var he *httpError
+	return errors.As(err, &he) && (he.Code == 403 || he.Code == 429 || he.Code == 503 || he.Code == 509)
+}
+
+// othersAtWork: another connection is on a part now.
+func (j *job) othersAtWork(w *worker) bool {
+	j.m.mu.Lock()
+	defer j.m.mu.Unlock()
+	for _, o := range j.workers {
+		if o != w && o.seg >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// leave gives w's part back, but only while another connection that really
+// gets data is there to finish it. The last one never leaves.
+func (j *job) leave(w *worker) bool {
+	j.m.mu.Lock()
+	defer j.m.mu.Unlock()
+	for _, o := range j.workers {
+		if o != w && o.seg >= 0 && o.gotData {
+			w.seg = -1
+			return true
+		}
+	}
+	return false
 }
 
 // fetchOnce makes one request and writes what arrives into the part file.
@@ -591,23 +678,51 @@ func (j *job) fetchOnce(ctx context.Context, w *worker, idx int, pos, end int64,
 	defer resp.Body.Close()
 	if ranged {
 		if resp.StatusCode == 200 {
-			return 0, errNoResume
-		}
-		if resp.StatusCode != 206 {
+			// A web page instead (the link ran out, or a sign-in is needed):
+			// what is on disk stays.
+			if isWebPage(resp.Header) && !j.page {
+				return 0, errNotFile
+			}
+			// The whole file instead of the part: fine for the part that begins
+			// at the first byte (we stop reading where it ends).
+			m.mu.Lock()
+			size := d.Size
+			m.mu.Unlock()
+			if pos != 0 || packed(resp) || (resp.ContentLength >= 0 && resp.ContentLength != size) {
+				return 0, errNoResume
+			}
+		} else if resp.StatusCode != 206 {
 			return 0, &httpError{Code: resp.StatusCode}
-		}
-		if st, _, _, ok := parseContentRange(resp.Header.Get("Content-Range")); !ok || st != pos {
+		} else if st, _, _, ok := parseContentRange(resp.Header.Get("Content-Range")); !ok || st != pos {
 			return 0, errNoResume
 		}
 	} else if resp.StatusCode != 200 {
 		return 0, &httpError{Code: resp.StatusCode}
+	} else {
+		// The whole file, but is it still the one we asked about?
+		if isWebPage(resp.Header) && !j.page {
+			return 0, errNotFile
+		}
+		if end >= 0 && resp.ContentLength >= 0 && resp.ContentLength != end+1 {
+			return 0, &fatalError{"The file changed on the server while it was downloading. Remove it and add the link again."}
+		}
+	}
+
+	body := io.Reader(resp.Body)
+	if packed(resp) && !ranged {
+		// Sent packed though we asked for it as it is: unpack it, like a browser.
+		z, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return 0, err
+		}
+		body = z
 	}
 
 	f := j.file
 	buf := make([]byte, m.opt.BufSize)
 	var got int64
 	for {
-		n, rerr := resp.Body.Read(buf)
+		n, rerr := body.Read(buf)
 		if n > 0 {
 			stall.Reset(m.opt.StallTimeout)
 			m.mu.Lock()
@@ -630,6 +745,7 @@ func (j *job) fetchOnce(ctx context.Context, w *worker, idx int, pos, end int64,
 			}
 			m.mu.Lock()
 			d.Segments[idx].Done += allowed
+			w.gotData = true
 			m.mu.Unlock()
 			w.bytes.Add(allowed)
 			j.bytes.Add(allowed)

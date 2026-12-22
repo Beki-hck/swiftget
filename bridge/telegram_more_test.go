@@ -159,7 +159,7 @@ func TestTelegramMore(t *testing.T) {
 	})
 	AwayWatch(a, m.Snapshot())
 	got := waitMsg("⚠ Stopped")
-	_, keys = fake.LastTo(42)
+	keys = fake.KeysOf(42, "⚠ Stopped") // the answer to the speed button may come after it
 	if kb, _ := json.Marshal(keys); !strings.Contains(string(kb), "r2:"+gone) || !strings.Contains(got, "gone.bin") {
 		t.Fatalf("stop message: %s %s", got, kb)
 	}

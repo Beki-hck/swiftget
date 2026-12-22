@@ -17,6 +17,10 @@ import (
 
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+// ownName is how SwiftGet introduces itself to a site that refuses it under a
+// browser's name (SourceForge and w3.org do, and welcome a download tool).
+const ownName = "SwiftGet/1.0"
+
 // newClient makes the HTTP client. HTTP/2 is switched off on purpose: HTTP/2
 // would squeeze all parts into ONE connection, and the whole speed trick is
 // to use many separate connections.
@@ -85,20 +89,63 @@ type probeInfo struct {
 	LastModified string
 	FileName     string
 	HTML         bool // the server sent a web page
+	OwnName      bool // the site only answers to SwiftGet under its own name
+}
+
+func askFirstByte(ctx context.Context, c *http.Client, rawURL string, h extraHeaders, part bool) (*http.Response, error) {
+	req, err := newRequest(ctx, rawURL, h)
+	if err != nil {
+		return nil, err
+	}
+	if part {
+		req.Header.Set("Range", "bytes=0-0")
+	}
+	return c.Do(req)
+}
+
+// packed: the server packed the answer (gzip) though we asked for it as it
+// is. A file that is itself a .gz is no such case.
+func packed(resp *http.Response) bool {
+	if ce := strings.ToLower(resp.Header.Get("Content-Encoding")); ce != "gzip" && ce != "x-gzip" {
+		return false
+	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	p := strings.ToLower(resp.Request.URL.Path)
+	return !strings.Contains(ct, "gzip") && !strings.Contains(ct, "x-tar") && !strings.HasSuffix(p, "gz")
 }
 
 // probe asks the server for the first byte. A "206 Partial Content" answer
 // means the server can send parts, so we can use many connections and resume.
 func probe(ctx context.Context, c *http.Client, rawURL string, h extraHeaders) (probeInfo, error) {
 	var info probeInfo
-	req, err := newRequest(ctx, rawURL, h)
+	resp, err := askFirstByte(ctx, c, rawURL, h, true)
 	if err != nil {
 		return info, err
 	}
-	req.Header.Set("Range", "bytes=0-0")
-	resp, err := c.Do(req)
-	if err != nil {
-		return info, err
+	if resp.StatusCode == 403 && h.UserAgent != ownName {
+		own := h
+		own.UserAgent = ownName
+		if r2, err := askFirstByte(ctx, c, rawURL, own, true); err == nil {
+			if (r2.StatusCode == 200 || r2.StatusCode == 206) && !isWebPage(r2.Header) {
+				resp.Body.Close()
+				resp = r2
+				info.OwnName = true
+			} else {
+				r2.Body.Close()
+			}
+		}
+	}
+	switch resp.StatusCode {
+	case 400, 403, 405, 406, 416, 500, 501:
+		// Some sites refuse only the question for a part: ask for the file.
+		if r2, err := askFirstByte(ctx, c, rawURL, h, false); err == nil {
+			if r2.StatusCode == 200 {
+				resp.Body.Close()
+				resp = r2
+			} else {
+				r2.Body.Close()
+			}
+		}
 	}
 	defer resp.Body.Close()
 
@@ -106,9 +153,7 @@ func probe(ctx context.Context, c *http.Client, rawURL string, h extraHeaders) (
 	info.ETag = resp.Header.Get("ETag")
 	info.LastModified = resp.Header.Get("Last-Modified")
 	info.FileName = fileNameFrom(resp.Header.Get("Content-Disposition"), info.FinalURL, resp.Header.Get("Content-Type"))
-	if ct := strings.ToLower(resp.Header.Get("Content-Type")); strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/xhtml") {
-		info.HTML = !strings.Contains(strings.ToLower(resp.Header.Get("Content-Disposition")), "attachment")
-	}
+	info.HTML = isWebPage(resp.Header)
 
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
@@ -132,7 +177,17 @@ func probe(ctx context.Context, c *http.Client, rawURL string, h extraHeaders) (
 	default:
 		return info, &httpError{Code: resp.StatusCode}
 	}
+	if packed(resp) {
+		info.Size, info.Resumable = -1, false // sizes and parts are of the packed copy
+	}
 	return info, nil
+}
+
+// isWebPage: the answer is a page to look at, not a file to save.
+func isWebPage(h http.Header) bool {
+	ct := strings.ToLower(h.Get("Content-Type"))
+	return (strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/xhtml")) &&
+		!strings.Contains(strings.ToLower(h.Get("Content-Disposition")), "attachment")
 }
 
 // parseContentRange reads "bytes 0-99/1000". total is -1 for "*".
@@ -182,7 +237,7 @@ type fatalError struct{ msg string }
 func (e *fatalError) Error() string { return e.msg }
 
 var (
-	errNoResume = &fatalError{"The server stopped allowing resume for this file. Remove it and add the link again."}
+	errNoResume = &fatalError{"The site did not carry on from where this file stopped. Press Resume to try again. If it keeps failing, remove it and add the link again."}
 	errShort    = errors.New("the server closed the connection early")
 )
 

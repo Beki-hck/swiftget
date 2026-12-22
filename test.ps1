@@ -198,7 +198,7 @@ if ($Internet) {
     Step 'Real internet download (go.dev, checked against its published fingerprint)' {
         go run .\cmd\netcheck -out (Join-Path $out 'net')
     }
-    Step 'Real search (YouTube and the Internet Archive) and a real YouTube channel' { $env:SWIFTGET_INTERNET = '1'; go test -count=1 -run TestRealInternet -v ./search/ ./video/; $env:SWIFTGET_INTERNET = '' }
+    Step 'Real search (YouTube and the Internet Archive) and a real YouTube channel' { $env:SWIFTGET_INTERNET = '1'; go test -count=1 -run TestRealInternet -v ./search/ ./video/ ./engine/; $env:SWIFTGET_INTERNET = '' }
 }
 
 if ($Part -eq 'app') { Write-Host "`nAPP HALF PASSED" -ForegroundColor Green; exit 0 }
