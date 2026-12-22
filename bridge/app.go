@@ -30,6 +30,9 @@ type App struct {
 
 	vmu    sync.Mutex
 	chrome map[string]*chromeVideo // videos looked at with the SwiftGet button in Chrome, by token
+
+	updates *updates  // what the window was last sent (updates.go)
+	start   StartInfo // how this start went (startnote.go)
 }
 
 // SetCatch records where the browser extension can reach SwiftGet (called by
@@ -108,21 +111,19 @@ func (a *App) ExtensionInfo() ExtensionInfo {
 }
 
 // New makes the bridge for a running engine.
-func New(m *engine.Manager) *App { return &App{m: m} }
+func New(m *engine.Manager) *App { return &App{m: m, updates: newUpdates()} }
 
 // Startup is called by main when the window opens (not by JavaScript:
 // its context argument cannot come from a web page).
 func Startup(a *App, ctx context.Context) {
 	a.ctx = ctx
-	a.m.SetOnUpdate(func(s engine.Snapshot) {
-		runtime.EventsEmit(ctx, "snapshot", s)
-	})
+	SetSender(a, func(u Update) { runtime.EventsEmit(ctx, "snapshot", u) })
 }
 
 // Shutdown is called by main when the window closes: everything pauses
 // safely, and running downloads continue next time.
 func Shutdown(a *App) {
-	a.m.SetOnUpdate(nil)
+	a.stopUpdates()
 	a.m.Close()
 }
 

@@ -5,54 +5,72 @@
 <title>SwiftGet</title>
 <style>
   :root {
-    --base: #111214; --raised: #202125; --line: #34363b; --text: #efeff1;
+    --base: #111214; --raised: #202125; --line: #232428; --line2: #34363b; --text: #efeff1;
     --muted: #8f9198; --accent: #a8c7ff; --good: #8fdcc0; --warn: #e6cc8f;
   }
   html, body { margin: 0; background: var(--base); color: var(--text); }
-  body { width: 300px; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
-  header img { width: 24px; height: 24px; }
-  header h1 { margin: 0; font: 600 15px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
-  main { padding: 12px 16px 16px; }
-  .status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
-  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--muted); }
-  .status.on .dot { background: var(--good); }
-  .status.off .dot { background: var(--warn); }
-  .status b { display: block; font-weight: 600; }
-  .status span { color: var(--muted); }
-  label.toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; cursor: pointer; }
-  label.toggle input { appearance: none; flex: none; width: 36px; height: 20px; border-radius: 10px; background: var(--line); position: relative; cursor: pointer; margin: 0; }
+  body { width: 280px; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 9px; padding: 12px 14px; }
+  header img { width: 22px; height: 22px; flex: none; }
+  header h1 { flex: 1; margin: 0; font: 600 14px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .status.on i { background: var(--good); }
+  .status.off i { background: var(--warn); }
+  section { border-top: 1px solid var(--line); padding: 6px 14px; }
+  label.toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; cursor: pointer; }
+  label.toggle input { appearance: none; flex: none; width: 32px; height: 18px; border-radius: 9px; background: var(--line2); position: relative; cursor: pointer; margin: 0; }
+  label.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
   .ready label.toggle input { transition: background .15s; }
   .ready label.toggle input::after { transition: left .15s, background .15s; }
-  label.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
   label.toggle input:checked { background: #33415c; }
-  label.toggle input:checked::after { left: 19px; background: var(--accent); }
+  label.toggle input:checked::after { left: 17px; background: var(--accent); }
   label.toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 12px; }
-  #grab, #parts { display: block; width: 100%; margin-top: 8px; height: 34px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #0b1220; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
-  #parts { margin-top: 14px; }
-  #grab { background: transparent; border-color: var(--line); color: var(--text); }
-  #grab:hover { background: var(--raised); }
-  #grab:disabled, #parts:disabled { opacity: .5; cursor: default; }
-  #grab:focus-visible, #parts:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .grabmsg { margin-top: 8px; font-size: 12px; color: var(--warn); }
-  .grabmsg.ok { color: var(--good); }
-  .count { margin-top: 12px; color: var(--muted); font-size: 12px; }
-  .count b { color: var(--text); font: 300 16px Bahnschrift, "Segoe UI", sans-serif; }
+  .note { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  footer button { border: 0; background: none; padding: 0; color: var(--accent); font: 600 12px "Segoe UI", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+  footer button:hover { text-decoration: underline; }
+  footer button:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+  footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .found h2 { display: flex; justify-content: space-between; margin: 4px 0 2px; font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .item { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .item + .item { border-top: 1px solid #1b1c1f; }
+  .ty { width: 30px; height: 30px; border-radius: 7px; background: var(--raised); display: grid; place-items: center; flex: none; color: var(--accent); }
+  .ty svg, .get svg { width: 16px; height: 16px; }
+  .tx { flex: 1; min-width: 0; }
+  .tx b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx span { display: block; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .get { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: none; display: grid; place-items: center; color: var(--text); flex: none; cursor: pointer; padding: 0; }
+  .get:hover { background: var(--accent); border-color: var(--accent); color: #0b1220; }
+  .get:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .get:disabled { cursor: default; }
+  .get.done, .get.done:hover { border-color: transparent; background: none; color: var(--good); }
+  .get.bad, .get.bad:hover { border-color: transparent; background: none; color: var(--warn); }
+  .more { display: block; border: 0; background: none; padding: 6px 0 2px; color: var(--muted); font: 12px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .more:hover { color: var(--text); }
+  .empty { display: flex; gap: 10px; align-items: center; color: var(--muted); padding: 4px 0; }
+  .empty .ty { color: var(--muted); }
 </style>
 </head>
 <body>
-<header><img src="icons/48.png" alt=""><h1>SwiftGet</h1></header>
-<main>
-  <div class="status" id="status"><i class="dot"></i><div><b id="stTitle">Checking…</b><span id="stText"></span></div></div>
-  <label class="toggle"><span>Send Chrome downloads to SwiftGet</span><input type="checkbox" id="enabled" role="switch"></label>
-  <label class="toggle"><span>Download button on videos</span><input type="checkbox" id="videoButton" role="switch"></label>
-  <button id="parts" type="button">Download all game parts</button>
-  <button id="grab" type="button">Save this page</button>
-  <div class="grabmsg" id="grabMsg" hidden></div>
-  <div class="hint"><b>Game parts:</b> finds every part listed on the page you are on. <b>Save this page:</b> keeps its text, pictures, files and tables. Tip: right-click any link and choose <i>Download with SwiftGet</i>.</div>
-  <div class="count">Sent to SwiftGet so far: <b id="sent">0</b></div>
-</main>
+<header><img src="icons/48.png" alt=""><h1>SwiftGet</h1><span class="status" id="status"><i></i><span id="stTitle">Checking…</span></span></header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></symbol>
+  <symbol id="i-program" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-compressed" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M11 6h2M11 9h2M11 12h2M10.5 15h3v3h-3z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-document" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6M10 16.5h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="18" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="16" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-torrent" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6.5 11 12 16.5 17.5 11M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<section class="found" id="found" hidden></section>
+<section>
+  <label class="toggle"><span>Catch browser downloads</span><input type="checkbox" id="enabled" role="switch"></label>
+  <label class="toggle"><span>Button on videos</span><input type="checkbox" id="videoButton" role="switch"></label>
+</section>
+<p class="note" id="note" hidden></p>
+<footer><span id="count">0 sent to SwiftGet</span><button id="open" type="button">Open SwiftGet</button></footer>
 <script src="popup.js"></script>
 </body>
 </html>

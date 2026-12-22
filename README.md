@@ -2,15 +2,51 @@
 
 A fast, free and open-source download manager for Windows.
 
+### [⬇ Download SwiftGet.zip](../../releases/latest/download/SwiftGet.zip)
+
+> [!IMPORTANT]
+> **Windows may show a blue box: "Windows protected your PC".** To carry on, click **More info**, then **Run anyway**.
+>
+> Windows shows it because SwiftGet is not signed. A signing certificate costs money every year, and SwiftGet is free, so I don't pay for one. You don't have to take my word for it: all the code is on this page, GitHub builds the download from it, and you can [check that your copy is the real one](#check-your-download).
+
+## What it can do
+
+### Downloads
 - **Fast:** up to 32 connections per file, and a finished connection helps the slowest part left.
-- **Reliable:** pause and resume, automatic retries, picks up where it stopped after a crash or restart, and lets you paste a fresh link when an old one runs out.
-- **Safe:** Windows Defender checks every finished file, and risky file types get a warning.
-- **Videos:** paste a link from more than 1,000 sites (through [yt-dlp](https://github.com/yt-dlp/yt-dlp)). Choose the quality, subtitles or a piece of the video. Playlists, channels and live recording work too.
-- **Torrents:** magnet links and .torrent files. Tick only the files you want, and watch a video while it downloads.
-- **Games in many parts:** paste the page that lists the parts and choose "Download all game parts". SwiftGet gets every part without you clicking each one.
-- **Save a page:** save a web page's text, pictures, tables and files as Word, PDF, Markdown or Excel, or keep an offline copy of a whole site.
-- **Chrome extension:** catches your downloads and puts a download button on videos.
-- **Extras:** speed limits, a schedule, "shut down when done", batch lists (`photo[001-200].jpg`), groups, history, a phone remote over your home Wi-Fi and an optional Telegram bot.
+- **Reliable:** pause and resume, automatic retries, and it picks up where it stopped after a crash or restart.
+- **Refresh link:** when a link runs out, paste a fresh one (or click the download again in Chrome) and it carries on from where it stopped.
+- **Optional virus scan:** SwiftGet can check every finished download with Windows Defender. It's off if you want it off, just switch it in Settings.
+- **Batch lists:** `photo[001-200].jpg` becomes 200 downloads.
+
+### Videos
+- Paste a link from more than 1,000 sites (through [yt-dlp](https://github.com/yt-dlp/yt-dlp)). Choose the quality, subtitles, the thumbnail or just a piece of the video.
+- **Playlists and channels:** tick the videos you want, pick one quality, and they're saved numbered in a folder.
+- **Live streams:** record them, and stop by hand or after a set time.
+- **A download button on videos** in Chrome, with the qualities listed.
+
+### Torrents
+- Magnet links and .torrent files. **Tick only the files you want** (with "Only English" to skip language packs), even while it downloads.
+- **Watch while it downloads:** a film starts playing before it's finished.
+
+### Games in many parts
+- Paste the page that lists the parts and choose **Download all game parts**. SwiftGet gets every part for you: Chrome presses the download buttons and waits out the timers, so you only step in for a CAPTCHA.
+- **Learns new sites:** if SwiftGet can't find the download button on a site, it asks you to click it once in Chrome. It remembers that button and presses it by itself for the next parts from that site.
+- **"I'm not a robot" checks stay yours:** SwiftGet brings the page to the front, you do the check, and it carries on from there.
+
+### Find and save
+- **Search in the app:** YouTube, the Internet Archive and torrent search plugins (like qBittorrent's), all from one box.
+- **Save a page:** a web page's text, pictures, tables and files as Word, PDF, Markdown or Excel, or an offline copy of a whole site. Watch a page for changes.
+- **"On this page":** click the Chrome extension and it shows the best few things to download from the page you're on.
+
+### From your phone
+- **Phone remote:** scan a QR code and see, pause, resume or add downloads from your phone over your home Wi-Fi, and save finished files to the phone.
+- **Telegram bot (optional):** your own bot to add links, check progress and get a message when a download is done, from anywhere.
+
+### Handy extras
+- Speed limits, a schedule ("only between 01:00 and 07:00"), and "shut down when done".
+- Groups, folders by file type, rules per site, history, backup and restore.
+- Waits while you play a full-screen game, and keeps the PC awake while it downloads.
+- Unpacks .zip, .7z and .rar by itself if you want.
 
 ## Download and install
 
@@ -21,9 +57,24 @@ For Windows 10 and 11 (64-bit). Everything it needs is inside.
 1. Open **SwiftGet.zip** and double-click **SwiftGet-Setup.exe**.
 2. Click **Install**, then **Start SwiftGet**.
 
-> **Windows might say "Windows protected your PC".** Click **More info → Run anyway**. Windows says this because SwiftGet isn't signed yet: signing costs money I'm not spending until the app pays for itself. SwiftGet is open source, so every line is here, and each download is built by GitHub itself from this code. Its fingerprint (SHA-256) is listed with each [release](../../releases).
+If Windows shows a blue box after step 1, click **More info**, then **Run anyway** ([why it appears](#swiftget)).
 
 The green **Code → Download ZIP** button on this page gives you the source code, not the app.
+
+### Check your download
+
+You can skip this. It is for anyone who wants to be sure their file is exactly the one GitHub built.
+
+Every file has a fingerprint (also called a checksum or SHA-256): a long line of letters and numbers worked out from everything inside it. If even one byte of the file changes, the fingerprint changes too.
+
+1. Open the **Start** menu, type `PowerShell` and open it.
+2. Paste this line and press Enter (change the folder if you saved the file somewhere else):
+
+   ```powershell
+   (Get-FileHash "$HOME\Downloads\SwiftGet.zip").Hash.ToLower()
+   ```
+
+3. Compare the result with the `SwiftGet.zip` line on the [release page](../../releases/latest). If they are the same, your file is the real one. If they differ, delete the file and download it again from here. Make sure you compare with the release you downloaded.
 
 ### Add it to Chrome
 
@@ -42,6 +93,14 @@ If you also have IDM, turn off IDM's Chrome integration so the two don't both ca
 ### Videos
 
 For video downloads, SwiftGet uses two free programs: **yt-dlp** and **FFmpeg**. Both are installed with it, in the `tools` folder next to SwiftGet.exe, with a note about who makes them, their licences and their source code. SwiftGet keeps yt-dlp up to date by itself.
+
+## Your privacy, and reporting a problem
+
+SwiftGet has no account, no tracking and no ads in the app. It sends nothing about you anywhere. Once a day it looks on GitHub for a newer SwiftGet and asks before installing it. You can switch that off in **Settings → General**.
+
+It does keep a **log** on your PC (`%AppData%\SwiftGet\swiftget.log`, at most about 2 MB): which downloads started, finished or failed and why, and any crashes. Links in it keep only the site and the file's path; passwords, cookies and logins never go in. It stays on your PC.
+
+If something goes wrong, open **Settings → General → Make a problem report**. It saves one small `.zip` on your Desktop with the log and a list of unfinished downloads. You decide whether to send it to anyone (for example, attach it to an [issue](../../issues)).
 
 ## Build it yourself
 
@@ -68,7 +127,7 @@ SwiftGet installs an update only if it is signed with the maker's secret key. Th
 
 ```powershell
 go run ./cmd/updatekey new -key C:\private\swiftget-update.key
-go run ./cmd/updatekey sign -key C:\private\swiftget-update.key -version 0.9.1 -url https://github.com/<you>/swiftget/releases/download/v0.9.1/SwiftGet-Setup.exe -setup build\SwiftGet-Setup.exe
+go run ./cmd/updatekey sign -key C:\private\swiftget-update.key -version 0.9.2 -url https://github.com/<you>/swiftget/releases/download/v0.9.2/SwiftGet-Setup.exe -setup build\SwiftGet-Setup.exe
 ```
 
 ### How the code is laid out

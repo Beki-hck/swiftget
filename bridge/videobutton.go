@@ -200,7 +200,8 @@ func isYouTube(link string) bool {
 // needsSignIn: the error says the video is only for some signed-in people.
 func needsSignIn(err error) bool {
 	low := strings.ToLower(err.Error())
-	return strings.Contains(low, "signed-in") || strings.Contains(low, "members") || strings.Contains(low, "private") || strings.Contains(low, "sign in")
+	return strings.Contains(low, "signed-in") || strings.Contains(low, "members") || strings.Contains(low, "private") || strings.Contains(low, "sign in") ||
+		strings.Contains(low, "not a robot") // YouTube's robot check: the browser's sign-in gets past it
 }
 
 // pageTitle is a page's title without the site's name after it.
@@ -332,6 +333,13 @@ func VideoButton(a *App) *catcher.VideoButton {
 		Look: func(ask catcher.VideoAsk) (any, error) { return ButtonLook(a, ask) },
 		Add:  func(tok, q string) (string, error) { return ButtonAdd(a, tok, q) },
 		Box:  func(tok string) error { return ButtonBox(a, tok) },
+		Open: func(page string) error {
+			if !realLink(page) {
+				return errors.New("This is not a web page SwiftGet can read.")
+			}
+			showVideoBox(a, page)
+			return nil
+		},
 	}
 }
 

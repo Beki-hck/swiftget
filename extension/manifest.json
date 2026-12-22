@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SwiftGet",
-  "version": "0.8.2",
+  "version": "0.8.4",
   "description": "Sends the files you download in Chrome to SwiftGet, which downloads them faster and can resume them. Grabs text, pictures, files and tables from pages. Adds a Download button on videos (only acts when you click it). Opens magnet links and torrent files in SwiftGet.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyLJ4f1Z9YKz3SpBaPLD3/0xGN5V6LvQmmRvuGprNafpxL8PJQKbk31qsfH6uNdfQx5Ls/A5WCMUaE9Sr5+/cP3+Mk+MDe0/2MyHEypowB/at8CGdmO7Lhc+ocMNN/lGDATieqV/FmDkkQ024+mRWUOVtHjMR9P1YuP962fqyHdLOjfdNNecx3HEXy+UbmpjgWqCRrL41WreLKTIF+rQz2d0/X5tYGDIlHb2XbZx6p8+IxnK6L0cf4ZU+lVgq4B9cX+broWqF+xsPo3lqHWhXFuIOFplTgYtb1q/yr37XRjU2sEH9B4r3O9V1HqYRKbA4ZLV9DuyU83CrjHxcJEYuIQIDAQAB",
   "minimum_chrome_version": "116",

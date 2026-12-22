@@ -65,6 +65,7 @@ type VideoButton struct {
 	Look func(VideoAsk) (any, error)
 	Add  func(token, quality string) (string, error)
 	Box  func(token string) error
+	Open func(page string) error // "On this page" in the popup: the video box for a video page
 }
 
 // TorrentAsk: a magnet link was clicked in Chrome, or Chrome was about to
@@ -86,6 +87,7 @@ type Server struct {
 	Live     *Live                      // optional: the live line (GET /live)
 	Video    *VideoButton               // optional: the SwiftGet button on videos
 	Torrent  func(TorrentAsk) error     // optional: magnet links and .torrent files
+	Show     func()                     // optional: "Open SwiftGet" in the popup
 	Version  string
 	// Origin allowed to talk to us. Empty = the real extension.
 	Origin string
@@ -152,9 +154,11 @@ func (s *Server) Handler() http.Handler {
 			}
 			id, err := s.Add(o)
 			if err != nil {
+				engine.Logf("browser sent %s, not added: %v", o.URL, err)
 				reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
+			engine.Logf("browser sent #%s: %s", id, o.URL)
 			if s.OnCaught != nil {
 				s.OnCaught(id)
 			}
@@ -186,6 +190,30 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			if err := s.Torrent(t); err != nil {
+				reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			reply(w, http.StatusOK, map[string]string{})
+		case "/show":
+			if s.Show == nil {
+				reply(w, http.StatusNotFound, map[string]string{"error": "not found"})
+				return
+			}
+			s.Show()
+			reply(w, http.StatusOK, map[string]string{})
+		case "/video/open":
+			var q struct {
+				Page string `json:"page"`
+			}
+			if s.Video == nil || s.Video.Open == nil {
+				reply(w, http.StatusNotFound, map[string]string{"error": "not found"})
+				return
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&q); err != nil || q.Page == "" {
+				reply(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+				return
+			}
+			if err := s.Video.Open(q.Page); err != nil {
 				reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}

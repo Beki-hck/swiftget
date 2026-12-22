@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -38,9 +37,14 @@ func (m *Manager) loginsPath() string { return filepath.Join(m.opt.DataDir, "log
 
 func (m *Manager) loadLogins() {
 	var saved []savedLogin
-	if b, err := os.ReadFile(m.loginsPath()); err == nil {
-		_ = json.Unmarshal(b, &saved)
-	}
+	m.readKept(m.loginsPath(), "saved logins", func(b []byte) error {
+		var t []savedLogin
+		err := json.Unmarshal(b, &t)
+		if err == nil {
+			saved = t
+		}
+		return err
+	})
 	m.logins = nil
 	for _, s := range saved {
 		p, err := unprotect(s.Secret)
@@ -61,7 +65,7 @@ func (m *Manager) saveLoginsLocked() error {
 		saved = append(saved, savedLogin{Host: l.Host, User: l.User, Secret: sec})
 	}
 	b, _ := json.MarshalIndent(saved, "", " ")
-	return writeFileAtomic(m.loginsPath(), b)
+	return writeKept(m.loginsPath(), b)
 }
 
 // Logins lists the saved logins for the window (no passwords).

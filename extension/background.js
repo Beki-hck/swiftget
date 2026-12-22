@@ -303,10 +303,17 @@ async function videoCall(path, body) {
   return { ok: true, id: r.id };
 }
 
+// The tab the popup is about: the one in front (the tests name one).
+async function tabFor(msg) {
+  if (msg && Number.isInteger(msg.tabId)) return chrome.tabs.get(msg.tabId);
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
+}
+
 // The popup asks how things are.
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.type === 'grab') {
-    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => grabTab(tab, msg.mode)).then(reply, () => reply({ ok: false, error: 'Something went wrong.' }));
+    tabFor(msg).then((tab) => grabTab(tab, msg.mode)).then(reply, () => reply({ ok: false, error: 'Something went wrong.' }));
     return true;
   }
   if (msg && msg.type === 'videoLook') {
@@ -328,6 +335,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       .then((ok) => reply({ ok: !!ok }), () => reply({ ok: false }));
     return true;
   }
+  if (msg && msg.type === 'found') {
+    tabFor(msg).then((tab) => foundOn(tab)).then(reply, () => reply({ items: [], total: 0 }));
+    return true;
+  }
+  if (msg && msg.type === 'getFound') {
+    tabFor(msg).then((tab) => getFound(msg.item, tab)).then((ok) => reply({ ok: !!ok }), () => reply({ ok: false }));
+    return true;
+  }
+  if (msg && msg.type === 'show') {
+    // "Open SwiftGet" in the popup: bring the window forward.
+    findSwiftGet().then((port) => (port == null ? { ok: false } : post(port, '/show').then((r) => ({ ok: r.status === 200 }))))
+      .then(reply, () => reply({ ok: false }));
+    return true;
+  }
   if (msg && msg.type === 'status') {
     Promise.all([findSwiftGet(), prefs()]).then(([port, p]) => {
       reply({ running: port != null, port, enabled: p.enabled, sent: p.sent || 0 });
@@ -337,6 +358,84 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   return false;
 });
 
+// "On this page" in the popup: what can be downloaded on the page in front,
+// read only when the popup opens (never by itself). The best few are shown.
+const KINDS = [
+  ['program', /\.(exe|msi|msix|appx|apk|dmg|deb|rpm)$/i],
+  ['compressed', /\.(zip|rar|7z|tar|gz|tgz|xz|bz2|zst|iso|r\d\d|\d{3})$/i],
+  ['music', /\.(mp3|flac|m4a|wav|ogg|opus|aac|wma)$/i],
+  ['video', /\.(mp4|mkv|webm|avi|mov|m4v|wmv|ts)$/i],
+  ['document', /\.(pdf|epub|mobi|docx?|xlsx?|pptx?|odt|csv)$/i],
+  ['torrent', /\.torrent$/i],
+];
+const ORDER = ['page-video', 'program', 'compressed', 'music', 'video', 'document', 'torrent'];
+
+// Runs inside the page (chrome.scripting): links to files and magnets.
+function scanPage(kinds) {
+  const re = kinds.map(([k, r]) => [k, new RegExp(r[0], r[1])]);
+  const seen = new Set();
+  const out = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (out.length >= 200) break;
+    const href = a.href;
+    const text = (a.textContent || a.title || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    let kind = '', name = '';
+    if (/^magnet:\?/i.test(href)) {
+      kind = 'torrent';
+      try { name = new URLSearchParams(href.slice(8)).get('dn') || ''; } catch { /* no name */ }
+      name = name || text || 'Torrent';
+    } else if (/^https?:/i.test(href)) {
+      let file = '';
+      try { file = decodeURIComponent(new URL(href).pathname.split('/').pop() || ''); } catch { continue; }
+      for (const [k, r] of re) if (r.test(file)) { kind = k; break; }
+      name = file;
+    }
+    if (!kind || seen.has(href)) continue;
+    seen.add(href);
+    out.push({ kind, url: href, name });
+  }
+  return { title: document.title || '', items: out };
+}
+
+function videoPage(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    if (h === 'youtu.be') return true;
+    if (h === 'youtube.com' || h.endsWith('.youtube.com')) return u.pathname === '/watch' || /^\/(shorts|live|embed)\//.test(u.pathname);
+  } catch { /* not a link */ }
+  return false;
+}
+
+async function foundOn(tab) {
+  if (!tab || !/^https?:\/\//i.test(tab.url || '')) return { items: [], total: 0 };
+  let page = { title: tab.title || '', items: [] };
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanPage,
+      args: [KINDS.map(([k, r]) => [k, [r.source, r.flags]])] });
+    if (r && r.result) page = r.result;
+  } catch { /* a page the browser keeps to itself */ }
+  const items = page.items.map((x) => ({ ...x, site: hostOf(x.url) }));
+  if (videoPage(tab.url) || (await streamsOf(tab.id)).length) {
+    const title = (tab.title || page.title || 'Video').replace(/\s+-\s+YouTube$/i, '').replace(/^\(\d+\)\s+/, '');
+    items.unshift({ kind: 'page-video', url: tab.url, name: title, site: hostOf(tab.url) });
+  }
+  items.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)); // stable: page order within a kind
+  return { items: items.slice(0, 4), total: items.length };
+}
+
+async function getFound(item, tab) {
+  if (!item || typeof item.url !== 'string') return false;
+  if (item.kind === 'page-video') {
+    const port = await findSwiftGet();
+    if (!port) return false;
+    try { return (await post(port, '/video/open', { page: item.url })).status === 200; } catch { return false; }
+  }
+  if (item.kind === 'torrent' || /^magnet:\?/i.test(item.url)) return sendTorrent(item.url);
+  if (!/^https?:\/\//i.test(item.url)) return false;
+  return send(item.url, (tab && tab.url) || '', '');
+}
+
 // For the automatic tests (they call these from the test robot).
 importScripts('hostpages.js'); // going through file host pages (before the line below, which uses it)
-self.swiftget = { send, sendTorrent, menuDownload, findSwiftGet, handle, grabTab, connectLive, hp, own, streamsOf, videoLook };
+self.swiftget = { send, sendTorrent, menuDownload, findSwiftGet, handle, grabTab, connectLive, hp, own, streamsOf, videoLook, foundOn, getFound };

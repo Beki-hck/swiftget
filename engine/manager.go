@@ -28,6 +28,7 @@ const (
 // Options are knobs mostly used by the tests.
 type Options struct {
 	DataDir      string           // where downloads.json and settings.json live
+	SafeStart    bool             // nothing starts by itself (SwiftGet crashed more than once in a row)
 	MinSplit     int64            // smallest part worth splitting (default 1 MB)
 	BufSize      int              // read buffer per connection (default 64 KB)
 	StallTimeout time.Duration    // no bytes for this long = reconnect (default 30 s)
@@ -66,6 +67,8 @@ type Manager struct {
 	todayDay string
 
 	probing map[string]bool // asking downloads whose size and name are still being found
+
+	recovered []string // saved files found damaged at the start, and what was done (readKept)
 
 	limiter   *rate.Limiter // shared speed limit
 	schedOpen bool          // downloads may run now (the schedule), mu
@@ -170,9 +173,14 @@ func defaultDownloadDir() string {
 
 func (m *Manager) loadSettings() {
 	s := Settings{DownloadDir: defaultDownloadDir(), Connections: 8, MaxActive: 3, ScanFiles: true, AskWhere: true}
-	if b, err := os.ReadFile(m.settingsPath()); err == nil {
-		_ = json.Unmarshal(b, &s)
-	}
+	m.readKept(m.settingsPath(), "settings", func(b []byte) error {
+		t := s
+		err := json.Unmarshal(b, &t)
+		if err == nil {
+			s = t
+		}
+		return err
+	})
 	s.normalize()
 	if s.DownloadDir == "" {
 		s.DownloadDir = defaultDownloadDir()
@@ -181,19 +189,18 @@ func (m *Manager) loadSettings() {
 }
 
 func (m *Manager) loadList() error {
-	b, err := os.ReadFile(m.listPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	var st savedState
-	if err := json.Unmarshal(b, &st); err != nil {
-		// Keep the broken file for inspection and start with an empty list.
-		_ = os.Rename(m.listPath(), m.listPath()+".broken")
-		return nil
+	if _, err := os.Stat(m.listPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err // there, but cannot be read (not a broken file: do not touch it)
 	}
+	m.readKept(m.listPath(), "list", func(b []byte) error {
+		var t savedState
+		err := json.Unmarshal(b, &t)
+		if err == nil {
+			st = t
+		}
+		return err
+	})
 	for _, d := range st.Downloads {
 		if d == nil || d.ID == "" {
 			continue
@@ -201,11 +208,55 @@ func (m *Manager) loadList() error {
 		if d.Status == StatusRunning || d.Status == StatusChecking {
 			d.Status = StatusWaiting // was busy when the app closed: carry on
 		}
+		if m.opt.SafeStart && (d.Status == StatusWaiting || d.Status == StatusLink) {
+			d.Status = StatusPaused // SwiftGet crashed more than once: nothing starts by itself
+		}
 		m.list = append(m.list, d)
 	}
 	m.today, m.todayDay = st.Today, st.TodayDay
 	return nil
 }
+
+// writeKept is writeFileAtomic that keeps the copy before as <path>.bak. If the
+// file is ever found broken (a disk problem, a power cut at a bad moment),
+// readKept uses that copy instead of starting empty.
+func writeKept(path string, data []byte) error {
+	if _, err := os.Stat(path); err == nil {
+		_ = os.Remove(path + ".bak")
+		_ = os.Rename(path, path+".bak")
+	}
+	return writeFileAtomic(path, data)
+}
+
+// readKept reads a file written by writeKept with use (which says whether it
+// could make sense of it). A broken file is kept as <path>.broken and the copy
+// before it is used; what happened is noted for the window (Recovered). It
+// returns whether something was read.
+func (m *Manager) readKept(path, what string, use func([]byte) error) bool {
+	b, err := os.ReadFile(path)
+	if err == nil && use(b) == nil {
+		return true
+	}
+	missing := errors.Is(err, os.ErrNotExist)
+	if !missing {
+		_ = os.Remove(path + ".broken")
+		_ = os.Rename(path, path+".broken")
+	}
+	if bb, berr := os.ReadFile(path + ".bak"); berr == nil && use(bb) == nil {
+		if !missing { // (missing: closed between the two renames of writeKept, nothing was lost)
+			m.recovered = append(m.recovered, "Your "+what+" file was damaged, so SwiftGet used its copy from a moment before.")
+		}
+		_ = writeFileAtomic(path, bb)
+		return true
+	}
+	if !missing {
+		m.recovered = append(m.recovered, "Your "+what+" file was damaged and had no good copy, so SwiftGet started a new one. The damaged file is kept as "+filepath.Base(path)+".broken.")
+	}
+	return false
+}
+
+// Recovered says which saved files were found damaged at the start and what was done.
+func (m *Manager) Recovered() []string { return append([]string(nil), m.recovered...) }
 
 // writeFileAtomic writes to a temporary file and then swaps it in, so a crash
 // in the middle never leaves a half-written file.
@@ -251,7 +302,7 @@ func (m *Manager) saveNow() {
 	}
 	b, err := json.MarshalIndent(st, "", " ")
 	if err == nil {
-		_ = writeFileAtomic(m.listPath(), b)
+		_ = writeKept(m.listPath(), b)
 	}
 }
 

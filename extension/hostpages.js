@@ -61,6 +61,7 @@ async function onLive(m) {
   if (m.type === 'ping') { liveSend({ type: 'pong' }); return; }
   if (m.type === 'reload') { takeNewer(m.version); return; }
   if (m.type === 'cancel') { endJob(m.job); return; }
+  if (m.type === 'cookies') { giveYouTubeSignIn(m); return; }
   if (m.type !== 'resolve' || !m.job || !/^https?:\/\//i.test(m.page || '')) return;
   if (hp.jobs.has(m.job)) return;
   const job = { id: m.job, page: m.page, name: m.name || '', host: hostOf(m.page), tabId: null, popups: new Set(), pressed: [] };
@@ -283,3 +284,15 @@ chrome.alarms.create('swiftget-live', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'swiftget-live') connectLive(); });
 chrome.runtime.onStartup.addListener(connectLive);
 connectLive();
+
+// YouTube asked SwiftGet to confirm it is not a robot: SwiftGet asks for this
+// browser's YouTube sign-in, for that one video (only youtube.com cookies, and
+// only while catching is on; never from private windows' cookie store).
+async function giveYouTubeSignIn(m) {
+  let host = '';
+  try { host = new URL(m.url).hostname.toLowerCase(); } catch { /* not a link */ }
+  const yt = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com');
+  const p = await chrome.storage.local.get({ enabled: true });
+  const list = yt && p.enabled ? (await cookiesFor(['https://www.youtube.com/'])).filter((c) => /(^|\.)youtube\.com$/i.test(c.domain.replace(/^\./, ''))) : [];
+  liveSend({ type: 'cookies', job: m.job, text: JSON.stringify(list) });
+}

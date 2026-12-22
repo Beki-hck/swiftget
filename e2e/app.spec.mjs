@@ -1679,11 +1679,15 @@ test('Welcome guide on the first start, Updates in Settings', async () => {
   await expect(page.locator('.cslist')).toBeHidden();
   await page.screenshot({ path: path.join(OUT, '54-welcome-done.png') });
   await page.unroute('**/api/ExtensionInfo');
-  await page.click('#wNext');
-  await expect(page.locator('#wNext')).toHaveText('Start using SwiftGet');
-  await expect(page.locator('#wSkip')).toBeHidden();
+  // The last page hands over to the tour ("Show me around"), or "Not now".
+  await expect(page.locator('#wNext')).toHaveText('Show me around');
+  await expect(page.locator('#wSkip')).toHaveText('Not now');
   await page.click('#wNext');
   await expect(page.locator('#veil')).toBeHidden();
+  await expect(page.locator('#tourCard')).toBeVisible();
+  await expect(page.locator('#tourTitle')).toHaveText('Download all game parts');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#tour')).toHaveCount(0);
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(work, 'data', 'settings.json'), 'utf8')).welcomed).toBe(true);
   // Not again on the next start.
   await page.reload();
@@ -1700,6 +1704,101 @@ test('Welcome guide on the first start, Updates in Settings', async () => {
   await expect(page.locator('#dlgTitle')).toHaveText('Getting started');
   await page.keyboard.press('Escape');
   await expect(page.locator('#veil')).toBeHidden();
+});
+
+test('Problem report: Settings says a log is kept on this PC only, and the button saves one file on the Desktop', async () => {
+  const { page } = app;
+  const ui = (p) => fetch(`http://127.0.0.1:${UI}${p}`);
+  await page.click('#btnSettings');
+  await expect(page.locator('#setRepHint')).toContainText('never sends it anywhere');
+  await expect(page.locator('#setRepHint')).toContainText('no passwords, cookies or logins');
+  await page.locator('#setReport').scrollIntoViewIfNeeded();
+  await page.click('#setReport');
+  await expect(page.locator('#setRepOut')).toContainText('Saved on your Desktop: SwiftGet problem report');
+  await expect.poll(async () => JSON.stringify(await (await ui('/opened')).json())).toContain('(problem report) ');
+  await page.screenshot({ path: path.join(OUT, '73-problem-report.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#veil')).toBeHidden();
+});
+
+test('Tour: the window dims, one part is lit, a card says what it does (every stop, three sizes)', async () => {
+  const { page } = app;
+  const titles = ['Download all game parts', 'Videos in the quality you want', 'Torrents: only the files you need',
+    'Everything in its own folder', 'SwiftGet in Chrome', 'Like SwiftGet?'];
+  const targets = ['#btnParts', '#omniForm', '#btnAdd', '#kinds', '#btnSettings', '#btnSupport'];
+  // Settings > General starts it again.
+  await page.click('#btnSettings');
+  await page.click('#setTour');
+  await expect(page.locator('#veil')).toBeHidden();
+  await expect(page.locator('#tourCard')).toBeVisible();
+  await expect(page.locator('#tourBack')).toBeHidden();
+  // Where the light is, and that the card is whole, inside the window, and not over the lit part.
+  const look = () => page.evaluate(() => {
+    const b = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    return { hole: b(document.querySelector('.tourhole')), card: b(document.querySelector('#tourCard')), W: innerWidth, H: innerHeight };
+  });
+  const settle = () => page.waitForTimeout(700); // the light glides for .45 s
+  const check = async (i, size) => {
+    await expect(page.locator('#tourTitle')).toHaveText(titles[i]);
+    await expect(page.locator('#tourStep')).toHaveText(`Step ${i + 1} of 6`);
+    await settle();
+    const t = await page.locator(targets[i]).boundingBox();
+    const { hole, card, W, H } = await look();
+    const what = `${titles[i]} at ${size}`;
+    // The light sits around its part (4 px around, cut at the window's edge).
+    expect(hole.l, what).toBeLessThanOrEqual(Math.max(2, t.x) + 1); expect(hole.t, what).toBeLessThanOrEqual(Math.max(2, t.y) + 1);
+    expect(hole.r, what).toBeGreaterThanOrEqual(Math.min(W - 2, t.x + t.width) - 1);
+    expect(hole.b, what).toBeGreaterThanOrEqual(Math.min(H - 2, t.y + t.height) - 1);
+    expect(hole.r - hole.l, what).toBeLessThan(t.width + 12);
+    // The card is inside the window and does not cover the lit part.
+    expect(card.l, what).toBeGreaterThanOrEqual(0); expect(card.t, what).toBeGreaterThanOrEqual(0);
+    expect(card.r, what).toBeLessThanOrEqual(W); expect(card.b, what).toBeLessThanOrEqual(H);
+    const overlap = card.l < hole.r && card.r > hole.l && card.t < hole.b && card.b > hole.t;
+    expect(overlap, `card over the lit part: ${what}`).toBe(false);
+    expect(await page.evaluate(spills), what).toEqual([]);
+  };
+  for (const [w, h] of [[900, 600], [1180, 760], [1600, 900]]) {
+    await page.setViewportSize({ width: w, height: h });
+    // Back to the first stop.
+    for (let k = 5; k > 0 && await page.locator('#tourBack').isVisible(); k--) await page.click('#tourBack');
+    await expect(page.locator('#tourBack')).toBeHidden();
+    for (let i = 0; i < titles.length; i++) {
+      // Game parts lives in the More menu: it is open for that stop only.
+      await expect(page.locator('#moreMenu')).toBeVisible({ visible: i === 0 });
+      await check(i, `${w}x${h}`);
+      if (w === 1180) await page.screenshot({ path: path.join(OUT, `56-tour-${i + 1}.png`) });
+      if (i < titles.length - 1) await page.click('#tourNext');
+    }
+  }
+  await expect(page.locator('#tourNext')).toHaveText('Done');
+  // The keyboard: Left goes back, Right goes on; nothing behind the tour reacts (Ctrl+L, clicks).
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#tourTitle')).toHaveText(titles[4]);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#tourTitle')).toHaveText(titles[5]);
+  await page.keyboard.press('Control+l');
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id)).not.toBe('omni');
+  await page.mouse.click(20, 300);
+  await expect(page.locator('#veil')).toBeHidden();
+  await expect(page.locator('#tourCard')).toBeVisible();
+  // Done ends it: no dimming left, the menu closed, the window works again.
+  await page.click('#tourNext');
+  await expect(page.locator('#tour')).toHaveCount(0);
+  await expect(page.locator('#moreMenu')).toBeHidden();
+  await page.click('#btnAdd');
+  await expect(page.locator('#dlgTitle')).toHaveText(/Add/);
+  await page.keyboard.press('Escape');
+  // Skip tour ends it on any stop, and so does a box that must open meanwhile.
+  await page.click('#btnSettings'); await page.click('#setTour');
+  await page.click('#tourNext');
+  await page.click('#tourSkip');
+  await expect(page.locator('#tour')).toHaveCount(0);
+  await page.click('#btnSettings'); await page.click('#setTour');
+  await expect(page.locator('#tourCard')).toBeVisible();
+  await page.evaluate(() => window.eval("ask('A question', 'Something needs an answer.', [['OK', 'primary']])"));
+  await expect(page.locator('#tour')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1180, height: 760 });
 });
 
 test('A newer SwiftGet: a quiet bar, Later keeps it away, Update now installs', async () => {

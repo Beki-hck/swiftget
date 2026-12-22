@@ -45,6 +45,11 @@ func (a *App) LookVideo(link string) (VideoView, error) {
 		return a.viewOf(c.info), nil // just looked at from Chrome, with its sign-in
 	}
 	info, err := LookInfo(ctx, t, link)
+	if robotCheck(err) && isYouTube(link) {
+		if signed, ok := a.lookWithBrowserSignIn(ctx, t, link); ok {
+			return a.viewOf(signed), nil
+		}
+	}
 	if err != nil {
 		return VideoView{}, err
 	}
@@ -67,7 +72,7 @@ func (a *App) viewOf(info *video.Info) VideoView {
 }
 
 // pickChoice: the remembered quality if the video has it, else the best up
-// to 1080p (the owner's choice), else the first.
+// to 1080p (the chosen default), else the first.
 func pickChoice(cs []video.Choice, remembered string) string {
 	if remembered != "" {
 		for _, c := range cs {

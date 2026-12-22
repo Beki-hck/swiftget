@@ -4,7 +4,10 @@
 #   powershell -ExecutionPolicy Bypass -File test.ps1            (everything except the internet check)
 #   powershell -ExecutionPolicy Bypass -File test.ps1 -Internet  (also downloads a real 75 MB file from go.dev)
 
-param([switch]$Internet)
+#   Two halves that do not depend on each other can run at the same time in two windows:
+#   test.ps1 -Part engine   and   test.ps1 -Part app      (both must pass)
+
+param([switch]$Internet, [ValidateSet('all', 'engine', 'app')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:Path = "D:\Tools\go\bin;D:\Tools\w64devkit\bin;$env:Path"
@@ -18,9 +21,10 @@ function Step($name, [scriptblock]$block) {
     if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: $name" -ForegroundColor Red; exit 1 }
 }
 
+if ($Part -ne 'app') {
 Step 'Code check (go vet)' { go vet ./... }
 Step 'Engine tests' { go test -count=1 ./... }
-Step 'Engine tests with the race detector (finds timing bugs)' { $env:CGO_ENABLED = '1'; go test -race -count=1 ./engine/ ./catcher/ ./grab/ ./bridge/ ./video/ ./bt/ ./tray/ ./meter/ ./installer/ ./search/; $env:CGO_ENABLED = '' }
+Step 'Engine tests with the race detector (finds timing bugs)' { $env:CGO_ENABLED = '1'; go test -race -count=1 ./engine/ ./catcher/ ./grab/ ./bridge/ ./video/ ./bt/ ./tray/ ./meter/ ./installer/ ./search/ ./internal/guard/; $env:CGO_ENABLED = '' }
 Step 'Grab from page: the real Word and Excel open the saved files' {
     $s = Join-Path $out ('grab-sample-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     $env:SAMPLE_OUT = $s
@@ -29,6 +33,8 @@ Step 'Grab from page: the real Word and Excel open the saved files' {
     if ($LASTEXITCODE -ne 0) { return }
     powershell -NoProfile -ExecutionPolicy Bypass -File .\check-office.ps1 -Folder $s
 }
+}
+if ($Part -eq 'engine') { Write-Host "`nENGINE HALF PASSED" -ForegroundColor Green; exit 0 }
 Step 'Build SwiftGet.exe' { go build -tags desktop,production -ldflags "-w -s -H windowsgui" -o build\SwiftGet.exe . }
 Step 'SwiftGet.exe has its own icon' {
     Add-Type -AssemblyName System.Drawing
@@ -70,6 +76,9 @@ Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
         if (-not (Test-Path "$d\data\selftest.txt")) { throw 'the real window never reported the finished download' }
         $report = Get-Content "$d\data\selftest.txt" -Raw
         Write-Host "  window says: $report"
+        $ready = Select-String -Path "$d\data\swiftget.log" -Pattern 'window ready (\d+) ms' | Select-Object -First 1
+        if (-not $ready) { throw 'swiftget.log does not say when the window was ready' }
+        Write-Host "  window ready $($ready.Matches[0].Groups[1].Value) ms after the start (from swiftget.log)"
         if ($report -notmatch '^ok: smoke\.bin') { throw 'unexpected report' }
         $want = (Invoke-WebRequest "http://127.0.0.1:$sp/sha/20971520" -UseBasicParsing).Content
         $got = (Get-FileHash "$d\dl\Other\smoke.bin" -Algorithm SHA256).Hash.ToLower()
@@ -141,6 +150,50 @@ Step 'Real SwiftGet.exe window: starts, downloads by itself, closes safely' {
     }
 }
 
+Step 'Real SwiftGet.exe crashes: it starts again by itself, keeps a report, never loops' {
+    $d = Join-Path $out ('crash-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Force "$d\data" | Out-Null
+    @{ downloadDir = "$d\dl"; askWhere = $false; noMeter = $true; scanFiles = $false; welcomed = $true } | ConvertTo-Json | Set-Content "$d\data\settings.json" -Encoding ascii
+    $exe = (Resolve-Path build\SwiftGet.exe).Path
+    $mine = { Get-Process SwiftGet -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } }
+    $again = $null
+    try {
+        $env:SWIFTGET_DATA = "$d\data"; $env:SWIFTGET_CRASHTEST = '6s'
+        $p = Start-Process $exe -PassThru
+        $env:SWIFTGET_CRASHTEST = ''; $env:SWIFTGET_DATA = ''
+        if (-not $p.WaitForExit(40000)) { throw 'it did not crash on purpose' }
+        if ($p.ExitCode -ne 2) { throw "it ended with code $($p.ExitCode), not as a crash (2)" }
+        Write-Host '  crashed on purpose (exit code 2)'
+        $end = (Get-Date).AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 300
+            $again = & $mine | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowTitle -eq 'SwiftGet' } | Select-Object -First 1
+        } while (-not $again -and (Get-Date) -lt $end)
+        if (-not $again) { throw 'SwiftGet was not started again after the crash' }
+        Write-Host '  started again by itself, with its window'
+        $rep = Get-Content "$d\data\crash.log" -Raw -ErrorAction SilentlyContinue
+        if ($rep -notmatch 'crash test \(SWIFTGET_CRASHTEST\)' -or $rep -notmatch 'goroutine') { throw "crash.log lacks the details: $rep" }
+        Write-Host '  crash.log has the details'
+        $log = Get-Content "$d\data\swiftget.log" -Raw
+        if ($log -notmatch 'started again after a crash') { throw 'swiftget.log does not say it was started again' }
+        # Quit for real: everything ends (the watcher too), and nothing comes back.
+        $env:SWIFTGET_DATA = "$d\data"
+        $q = Start-Process $exe -ArgumentList '/quit' -PassThru
+        $env:SWIFTGET_DATA = ''
+        [void]$q.WaitForExit(10000)
+        if (-not $again.WaitForExit(25000)) { throw 'it did not close after /quit' }
+        Start-Sleep -Seconds 3
+        $left = @(& $mine)
+        if ($left.Count) { throw "after Quit, $($left.Count) SwiftGet program(s) still run (a watcher or a restart)" }
+        Write-Host '  Quit closes it for good: no watcher left, not started again'
+        $global:LASTEXITCODE = 0
+    } catch {
+        Write-Host "  $_" -ForegroundColor Red
+        & $mine | Stop-Process -Force -ErrorAction SilentlyContinue
+        $global:LASTEXITCODE = 1
+    }
+}
+
 if ($Internet) {
     Step 'Real internet download (go.dev, checked against its published fingerprint)' {
         go run .\cmd\netcheck -out (Join-Path $out 'net')
@@ -148,4 +201,5 @@ if ($Internet) {
     Step 'Real search (YouTube and the Internet Archive) and a real YouTube channel' { $env:SWIFTGET_INTERNET = '1'; go test -count=1 -run TestRealInternet -v ./search/ ./video/; $env:SWIFTGET_INTERNET = '' }
 }
 
+if ($Part -eq 'app') { Write-Host "`nAPP HALF PASSED" -ForegroundColor Green; exit 0 }
 Write-Host "`nALL CHECKS PASSED" -ForegroundColor Green

@@ -46,12 +46,14 @@ func (a *App) ShowWindow() {
 	}
 	runtime.WindowShow(a.ctx)
 	runtime.WindowUnminimise(a.ctx)
+	a.watch(true)
 }
 
 // HideWindow hides the window (SwiftGet keeps running by the clock).
 func (a *App) HideWindow() {
 	if a.ctx != nil {
 		runtime.WindowHide(a.ctx)
+		a.watch(false)
 	}
 }
 

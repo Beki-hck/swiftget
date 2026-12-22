@@ -134,13 +134,21 @@ test('the extension loads with its fixed ID', async () => {
   expect(sw.url()).toBe(`chrome-extension://${EXT_ID}/background.js`);
 });
 
-test('the popup says it is connected', async () => {
+test('the popup: connected, two switches, "Open SwiftGet" brings the window forward', async () => {
   const p = await popup();
-  await expect(p.locator('#stTitle')).toHaveText('Connected to SwiftGet');
+  await expect(p.locator('#stTitle')).toHaveText('Connected');
   await expect(p.locator('#enabled')).toBeChecked();
-  await p.setViewportSize({ width: 300, height: 220 });
+  await expect(p.locator('#note')).toBeHidden();
+  await expect(p.locator('#count')).toHaveText(/^\d+ sent to SwiftGet$/);
+  await expect(p.locator('#open')).toBeVisible(); // saving a page and game parts are on the right-click menu
+  await expect(p.locator('button', { hasText: /game parts|Save this page/ })).toHaveCount(0);
+  await p.setViewportSize({ width: 280, height: 170 });
+  const spill = await p.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => e.id || e.tagName));
+  expect(spill, 'text spilling out of its box').toEqual([]);
   await p.screenshot({ path: path.join(OUT, 'ext-1-popup.png') });
-  await p.close();
+  await p.locator('#open').click();
+  await expect.poll(async () => JSON.stringify(await (await fetch(`http://127.0.0.1:${UI}/opened`)).json())).toContain('(shown)');
+  await p.close().catch(() => {}); // it closes itself
 });
 
 test('clicking a download link sends it to SwiftGet, not Chrome', async () => {
@@ -246,14 +254,11 @@ test('with "Ask where to save" on, a download from Chrome opens the Save box fir
 test('"Save this page" sends the page as Chrome shows it (built by scripts) to the Grab box', async () => {
   await web.goto(`${SITE}/js-page`);
   await expect(web.locator('body')).toContainText('Built by JavaScript');
-  // Click the real button in the popup (it once did nothing at all), with the
+  // What the right-click menu does ("Save this page with SwiftGet"), with the
   // web page as the tab in front, like a person does.
-  const p = await popup();
-  await expect(p.locator('#grab')).toBeEnabled();
   await web.bringToFront();
-  await p.locator('#grab').click();
-  await expect(p.locator('#grabMsg')).toContainText('Done.', { timeout: 20000 });
-  await p.close();
+  const r = await sw.evaluate(async () => { const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); return self.swiftget.grabTab(tab, ''); });
+  expect(r.ok, JSON.stringify(r)).toBe(true);
   await ui.bringToFront();
   await expect(ui.locator('#gveil')).toBeVisible({ timeout: 15000 });
   await expect(ui.locator('#gSub')).toContainText('as Chrome shows it');
@@ -273,18 +278,13 @@ test('"Save this page" sends the page as Chrome shows it (built by scripts) to t
   await web.goto(`${SITE}/page`);
 });
 
-// The same button row has "Download all game parts": the window opens on the parts only.
+// The right-click menu has "Download all game parts": the window opens on the parts only.
 test('"Download all game parts" in Chrome opens the list of parts in SwiftGet', async () => {
   await web.goto(`${SITE}/paste/#secret-key`);
   await expect(web.locator('a[href*="/host/"]').first()).toBeVisible();
-  const p = await popup();
-  await expect(p.locator('#parts')).toBeEnabled();
-  for (const b of ['#parts', '#grab']) expect(await p.locator(b).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await p.locator('body').screenshot({ path: path.join(OUT, 'ext-6b-popup.png') });
   await web.bringToFront();
-  await p.locator('#parts').click();
-  await expect(p.locator('#grabMsg')).toContainText('Done.', { timeout: 20000 });
-  await p.close();
+  const r = await sw.evaluate(async () => { const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); return self.swiftget.grabTab(tab, 'parts'); });
+  expect(r.ok, JSON.stringify(r)).toBe(true);
   await ui.bringToFront();
   await expect(ui.locator('#gParts')).toBeVisible({ timeout: 15000 });
   await expect(ui.locator('#gTabs')).toBeHidden();
@@ -625,10 +625,79 @@ test('Torrents: clicking a magnet link or a .torrent link opens the SwiftGet tor
   await web.goto(`${SITE}/page`);
 });
 
+// YouTube's "confirm you are not a robot": a pasted YouTube link is tried once
+// more with the browser's YouTube sign-in (asked over the live line).
+test('YouTube robot check: a pasted link gets past it with the browser\'s YouTube sign-in', async () => {
+  const link = 'https://www.youtube.com/watch?v=robotcheck1';
+  const paste = async () => {
+    await ui.bringToFront();
+    await ui.click('#btnAdd');
+    await ui.locator('#dlgBody textarea').fill(link);
+    await ui.locator('#dlgBody textarea').press('Enter');
+  };
+  // Not signed in to YouTube: the robot message stays, with what to do.
+  await paste();
+  await expect(ui.locator('#dlgErr')).toContainText('Sign in to YouTube in your browser', { timeout: 30000 });
+  await ui.keyboard.press('Escape');
+  await expect(ui.locator('#veil')).toBeHidden();
+  // Signed in (a YouTube cookie in this browser, and one of another site that must not be sent).
+  await sw.evaluate(async () => {
+    await chrome.cookies.set({ url: 'https://www.youtube.com/', domain: '.youtube.com', name: 'SID', value: 'test-sid', secure: true, expirationDate: Date.now() / 1000 + 3600 });
+    await chrome.cookies.set({ url: 'https://accounts.example.com/', name: 'BANK', value: 'not-for-youtube', secure: true, expirationDate: Date.now() / 1000 + 3600 });
+  });
+  await paste();
+  await expect(ui.locator('#vTitle')).toHaveText('Signed in past the robot check', { timeout: 30000 });
+  await ui.screenshot({ path: path.join(OUT, 'ext-10-robot-check.png') });
+  await ui.keyboard.press('Escape');
+  await sw.evaluate(async () => {
+    await chrome.cookies.remove({ url: 'https://www.youtube.com/', name: 'SID' });
+    await chrome.cookies.remove({ url: 'https://accounts.example.com/', name: 'BANK' });
+  });
+});
+
+// "On this page": what can be downloaded on the page in front, only the best 4
+// (programs, packed files, music, videos first), one click each.
+test('the popup lists what can be downloaded on the page (the best 4), and one click sends it to SwiftGet', async () => {
+  await web.goto(`${SITE}/files-page`);
+  const tabOf = (u) => sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u).id, u);
+  const tabId = await tabOf(`${SITE}/files-page`);
+  const p = await ctx.newPage();
+  await p.goto(`chrome-extension://${EXT_ID}/popup.html?tab=${tabId}`);
+  await expect(p.locator('#found .item')).toHaveCount(4);
+  await expect(p.locator('#found .item .tx b')).toHaveText(['tea-setup.exe', 'tea-pack.zip', 'tea-song.mp3', 'tea-film.mp4']);
+  await expect(p.locator('#found .item .tx span').first()).toHaveText('Program · 127.0.0.1');
+  await expect(p.locator('#more')).toHaveText('and 2 more in SwiftGet ›'); // the PDF and the torrent; the second Setup link is the same file
+  await p.setViewportSize({ width: 280, height: 400 });
+  const spill = await p.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.clientWidth > 0 && getComputedStyle(e).textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1).map((e) => e.id || e.className || e.tagName));
+  expect(spill, 'text spilling out of its box').toEqual([]);
+  await p.screenshot({ path: path.join(OUT, 'ext-11-on-this-page.png') });
+  await p.locator('#found .item').first().locator('.get').click();
+  await expect(p.locator('#found .item').first().locator('.get.done')).toBeVisible({ timeout: 15000 });
+  await expect(row('tea-setup.exe')).toHaveCount(1, { timeout: 20000 });
+  // The torrent goes to the torrent box, not the list.
+  const tor = await sw.evaluate((t) => self.swiftget.foundOn({ id: t, url: 'https://example.com/x' }).then((r) => r.items.length), tabId);
+  expect(tor).toBe(4);
+  await p.close();
+
+  // A video page: the video itself comes first and opens the video box.
+  const v = await sw.evaluate((t) => self.swiftget.foundOn({ id: t, url: 'https://www.youtube.com/watch?v=abc', title: '(2) Tea ceremony - YouTube' }), tabId);
+  expect(v.items[0]).toMatchObject({ kind: 'page-video', name: 'Tea ceremony' });
+  expect(v.total).toBe(7);
+
+  // A page with nothing: one quiet line.
+  await web.goto(`${SITE}/gone`);
+  const p2 = await ctx.newPage();
+  await p2.goto(`chrome-extension://${EXT_ID}/popup.html?tab=${await tabOf(`${SITE}/gone`)}`);
+  await expect(p2.locator('#found .empty')).toHaveText('Nothing to download on this page');
+  await expect(p2.locator('#found .item')).toHaveCount(0);
+  await p2.close();
+  await web.goto(`${SITE}/page`);
+});
+
 test('switched off in the popup: Chrome downloads the file itself', async () => {
   const p = await popup();
-  await expect(p.locator('#stTitle')).toHaveText('Connected to SwiftGet');
-  await p.locator('label.toggle', { hasText: 'Send Chrome downloads' }).click();
+  await expect(p.locator('#stTitle')).toHaveText('Connected');
+  await p.locator('label.toggle', { hasText: 'Catch browser downloads' }).click();
   await expect(p.locator('#stTitle')).toHaveText('Switched off');
   await p.close();
 
@@ -638,15 +707,15 @@ test('switched off in the popup: Chrome downloads the file itself', async () => 
   await expect(row('chrome-kept.bin')).toHaveCount(0);
 
   const p2 = await popup();
-  await p2.locator('label.toggle', { hasText: 'Send Chrome downloads' }).click();
-  await expect(p2.locator('#stTitle')).toHaveText('Connected to SwiftGet');
+  await p2.locator('label.toggle', { hasText: 'Catch browser downloads' }).click();
+  await expect(p2.locator('#stTitle')).toHaveText('Connected');
   await p2.close();
 });
 
 test('SwiftGet closed: Chrome downloads the file itself, nothing is lost', async () => {
   await stopApp();
   const p = await popup();
-  await expect(p.locator('#stTitle')).toHaveText('SwiftGet is not running');
+  await expect(p.locator('#stTitle')).toHaveText('Not running');
   await p.screenshot({ path: path.join(OUT, 'ext-3-not-running.png') });
   await p.close();
 
@@ -663,7 +732,7 @@ test('SwiftGet closed: Chrome downloads the file itself, nothing is lost', async
 test('SwiftGet started again: it is found by itself', async () => {
   app = await startApp();
   const p = await popup();
-  await expect(p.locator('#stTitle')).toHaveText('Connected to SwiftGet');
+  await expect(p.locator('#stTitle')).toHaveText('Connected');
   await p.close();
   expect(pageErrors).toEqual([]);
 });

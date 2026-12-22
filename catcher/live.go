@@ -3,6 +3,7 @@ package catcher
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ type Live struct {
 //	extension -> app: hello {version}; pong; note {job, text};
 //	  needYou {job, text} (a check only a person can do; the tab was brought forward);
 //	  link {job, url, referrer, cookie, userAgent, fileName};
+//	  cookies {job, text} (answer to app's cookies {job, url}: the browser's
+//	  YouTube cookies as JSON, after YouTube's "not a robot" check);
 //	  failed {job, text, again, wait}
 type Msg struct {
 	Type      string `json:"type"`
@@ -95,10 +98,11 @@ func (l *Live) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	c.SetReadLimit(64 << 10)
+	c.SetReadLimit(256 << 10) // a YouTube sign-in can be tens of KB
 	if old := l.set(c); old != nil {
 		_ = old.Close()
 	}
+	log.Print("browser extension connected")
 	if l.OnChange != nil {
 		l.OnChange(true)
 	}
@@ -134,6 +138,7 @@ func (l *Live) serve(w http.ResponseWriter, r *http.Request) {
 		_ = c.SetReadDeadline(time.Now().Add(75 * time.Second))
 		_, b, err := c.ReadMessage()
 		if err != nil {
+			log.Printf("browser extension line closed: %v", err)
 			return
 		}
 		var m Msg

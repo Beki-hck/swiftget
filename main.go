@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -22,13 +24,14 @@ import (
 	"swiftget/bt"
 	"swiftget/catcher"
 	"swiftget/engine"
+	"swiftget/internal/guard"
 	"swiftget/internal/one"
 	"swiftget/meter"
 	"swiftget/tray"
 	"swiftget/video"
 )
 
-const version = "0.9.1"
+const version = "0.9.2"
 
 // The ways to support SwiftGet (the cup in the top bar): "" = not set up yet, not shown.
 const supportCard = "" // the page that takes cards
@@ -36,7 +39,7 @@ const supportCard = "" // the page that takes cards
 var supportWallet = bridge.Wallet{Coin: "USDT", Network: "Tron (TRC20)", Address: "TDRHB5m8Chxp1S6uhWeDVh9rhhfzbVTWKZ", Min: "1"}
 
 // updateFeed is the address of the "newest version" file for updates ("" = not set up yet).
-const updateFeed = ""
+const updateFeed = "https://github.com/Beki-hck/swiftget/releases/latest/download/latest.json"
 
 // updateKey is the public key updates must be signed with (cmd/updatekey).
 // Its secret half is kept by SwiftGet's maker, never in this code.
@@ -67,6 +70,17 @@ func videoTool() engine.VideoTool {
 }
 
 func main() {
+	started := time.Now()
+	// The crash watcher: a second, small SwiftGet that starts SwiftGet again
+	// after a crash (internal/guard).
+	if len(os.Args) > 3 && os.Args[1] == guard.WatchArg {
+		pid, _ := strconv.Atoi(os.Args[2])
+		guard.OpenLog(os.Args[3])
+		exe, _ := os.Executable()
+		guard.Watch(os.Args[3], pid, func() error { return exec.Command(exe, guard.RestartedArg).Start() })
+		return
+	}
+	restarted := len(os.Args) > 1 && strings.EqualFold(os.Args[1], guard.RestartedArg)
 	// Only one SwiftGet: started again, it shows the running one's window and
 	// ends ("SwiftGet.exe /quit" closes the running one for real).
 	quitArg := len(os.Args) > 1 && strings.EqualFold(os.Args[1], "/quit")
@@ -81,15 +95,37 @@ func main() {
 	if quitArg {
 		return // nothing running to close
 	}
+	// A log (<data>\swiftget.log), a report if SwiftGet crashes, and the watcher.
+	guard.OpenLog(dataDir())
+	guard.Leftovers(dataDir())
+	guard.Protect(dataDir())
+	crashes := 0
+	if restarted {
+		crashes = len(guard.RecentCrashes(dataDir(), time.Now()))
+		log.Printf("SwiftGet %s started again after a crash (%d in the last %s)", version, crashes, guard.Window)
+	} else {
+		log.Printf("SwiftGet %s started", version)
+	}
+	// Tests of the crash watcher (test.ps1): crash on purpose, once.
+	if s := os.Getenv("SWIFTGET_CRASHTEST"); s != "" && !restarted {
+		if d, err := time.ParseDuration(s); err == nil {
+			go func() { time.Sleep(d); panic("crash test (SWIFTGET_CRASHTEST)") }()
+		}
+	}
 
 	// Torrents: share back once (stop at as much shared as downloaded, or after an hour).
 	limit := engine.NewLimiter() // one speed limit for every download, torrents too
 	tor := bt.New(bt.Options{DataDir: dataDir(), SeedRatio: 1, SeedTime: time.Hour, Limiter: limit})
-	m, err := engine.New(engine.Options{DataDir: dataDir(), Video: videoTool(), Torrent: tor, Limiter: limit})
+	// Crashed more than once lately: nothing starts by itself (one download may be the cause).
+	m, err := engine.New(engine.Options{DataDir: dataDir(), Video: videoTool(), Torrent: tor, Limiter: limit, SafeStart: crashes >= 2})
 	if err != nil {
 		log.Fatal(err)
 	}
+	for _, r := range m.Recovered() {
+		log.Print(r)
+	}
 	app := bridge.New(m)
+	bridge.SetStartInfo(app, bridge.StartInfo{Restarted: restarted, Crashes: crashes, Report: guard.Report(dataDir()), Recovered: m.Recovered()})
 	bridge.Version = version
 	bridge.UpdateFeed = updateFeed
 	bridge.SupportCard, bridge.SupportWallet = supportCard, supportWallet
@@ -149,6 +185,7 @@ func main() {
 	live := &catcher.Live{}
 	pages := bridge.StartPages(app, live)
 	cs := &catcher.Server{Add: bridge.FromChrome(app, askFirst(m)), Version: version, OnCaught: func(id string) { bridge.Caught(app, id) }, Live: live,
+		Show: app.ShowWindow,
 		Grab: func(p catcher.Page) (string, error) {
 			id, err := bridge.StoreBrowserPage(app, bridge.BrowserPage(p))
 			if err == nil {
@@ -177,6 +214,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 17, G: 18, B: 20, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        func(ctx context.Context) { bridge.Startup(app, ctx) },
+		OnDomReady:       func(context.Context) { log.Printf("window ready %d ms after the start", time.Since(started).Milliseconds()) },
 		// Closing the window: when chosen in Settings, SwiftGet keeps running by the clock.
 		OnBeforeClose: func(context.Context) bool {
 			if !quitting.Load() && icon != nil && app.KeepInTray() {

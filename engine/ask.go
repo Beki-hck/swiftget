@@ -191,7 +191,7 @@ func (m *Manager) saveSettings(Settings) error {
 	defer m.saveMu.Unlock()
 	s := m.Settings()
 	b, _ := json.MarshalIndent(s, "", " ")
-	if err := writeFileAtomic(m.settingsPath(), b); err != nil {
+	if err := writeKept(m.settingsPath(), b); err != nil {
 		return errors.New("Could not save settings: " + err.Error())
 	}
 	return nil

@@ -143,6 +143,14 @@ func main() {
 	// For the browser-extension tests: a page of download links, a "login"
 	// that sets a cookie, and a file only given to logged-in visitors who
 	// came from the page (like many file hosts).
+	// A page with files of every kind (the extension popup's "On this page").
+	http.HandleFunc("/files-page", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<!doctype html><title>Tea downloads</title><h1>Tea downloads</h1>
+<p><a href="/about">About us</a> <a href="/file/2048/notes.pdf">Notes</a> <a href="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Tea+Film">Tea film (torrent)</a>
+<a href="/file/2048/tea-film.mp4">Film</a> <a href="/file/2048/tea-song.mp3">Song</a> <a href="/file/4096/tea-pack.zip">Pack</a>
+<a href="/file/4096/tea-setup.exe">Setup</a> <a href="/file/4096/tea-setup.exe">Setup again</a> <a href="/page">Another page</a></p>`)
+	})
 	http.HandleFunc("/page", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, pageHTML)

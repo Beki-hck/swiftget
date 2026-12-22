@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -68,6 +69,7 @@ func main() {
 	searchSite := flag.String("searchsite", "", "fake site for the in-app Search (Internet Archive + video search; tests)")
 	tgAPI := flag.String("telegram", "", "address of a pretend Telegram (tests)")
 	startChrome := flag.String("startchrome", "", "browser SwiftGet starts when game parts wait: exe|arg|arg... (tests)")
+	crashes := flag.Int("restarted", 0, "pretend SwiftGet was started again after this many crashes (tests)")
 	flag.Parse()
 	if *tgAPI != "" {
 		bridge.TelegramAPI = *tgAPI
@@ -90,7 +92,7 @@ func main() {
 	// Torrents only on this computer (the fake swarm of the test site).
 	limit := engine.NewLimiter()
 	tor := bt.New(bt.Options{DataDir: *data, LocalOnly: true, SeedRatio: 1, SeedTime: time.Hour, Limiter: limit})
-	m, err := engine.New(engine.Options{DataDir: *data, Video: vt, Torrent: tor, Limiter: limit,
+	m, err := engine.New(engine.Options{DataDir: *data, Video: vt, Torrent: tor, Limiter: limit, SafeStart: *crashes >= 2,
 		Minute: 4 * time.Second}) // "stop recording after 1 minute" waits 4 s in the tests
 	if err != nil {
 		log.Fatal(err)
@@ -127,6 +129,10 @@ func main() {
 	oldLook := bridge.LookInfo
 	bridge.LookInfo = func(ctx context.Context, t video.Tools, link string) (*video.Info, error) {
 		u, err := url.Parse(link)
+		if err == nil && u.Host == "www.youtube.com" && u.Query().Get("v") == "robotcheck1" {
+			// Pretend YouTube's "not a robot" check (it lets the browser's sign-in through).
+			return nil, errors.New("YouTube asks to confirm you are not a robot. Sign in to YouTube in your browser (with the SwiftGet extension), then try again; or try again in a while.")
+		}
 		if err != nil || u.Path != "/channel/@tea" {
 			return oldLook(ctx, t, link)
 		}
@@ -139,15 +145,35 @@ func main() {
 				{URL: base + "feed.xml", Title: "Tea videos", List: true},
 			}}, nil
 	}
+	bridge.LookSignedIn = func(ctx context.Context, t video.Tools, link string, acc video.Access) (*video.Info, error) {
+		if strings.Contains(link, "robotcheck1") {
+			if strings.Contains(acc.Cookies, "BANK") {
+				return nil, errors.New("another site's cookie was sent with the YouTube sign-in")
+			}
+			if !strings.Contains(acc.Cookies, "\tSID\ttest-sid") {
+				return nil, errors.New("YouTube asks to confirm you are not a robot (no sign-in came)")
+			}
+			return &video.Info{URL: link, Title: "Signed in past the robot check", Site: "youtube.com", Duration: 6, Choices: video.StandardChoices(), Subs: []video.Sub{}}, nil
+		}
+		return t.LookAs(ctx, link, acc, true)
+	}
 	if *startChrome != "" {
 		parts := strings.Split(*startChrome, "|")
 		bridge.ChromeWait = 2 * time.Second
 		bridge.StartChrome = func() error { return bridge.StartChromeWith(parts[0], parts[1:]) }
 	}
+	// A pretend clipboard (POST /clip sets it) and pretend power actions
+	// (GET /power lists what the window asked for).
+	var (
+		clipMu  sync.Mutex
+		clip    string
+		powered []string
+		opened  []string
+	)
 	if *catchPort != 0 {
 		live := &catcher.Live{}
 		bridge.StartPages(app, live)
-		cs := &catcher.Server{Live: live, Add: bridge.FromChrome(app, func(o engine.AddOptions) (string, error) { o.Ask = true; return m.AddWith(o) }), Version: "harness", OnCaught: func(id string) {
+		cs := &catcher.Server{Show: func() { clipMu.Lock(); opened = append(opened, "(shown)"); clipMu.Unlock() }, Live: live, Add: bridge.FromChrome(app, func(o engine.AddOptions) (string, error) { o.Ask = true; return m.AddWith(o) }), Version: "harness", OnCaught: func(id string) {
 			b, _ := json.Marshal(id)
 			broadcast(append([]byte("caught\n"), b...))
 		}, Grab: func(p catcher.Page) (string, error) {
@@ -174,20 +200,32 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	// A pretend clipboard (POST /clip sets it) and pretend power actions
-	// (GET /power lists what the window asked for).
-	var (
-		clipMu  sync.Mutex
-		clip    string
-		powered []string
-		opened  []string
-	)
 	bridge.SupportCard = "https://example.com/coffee"
 	bridge.SupportWallet = bridge.Wallet{Coin: "USDT", Network: "Tron (TRC20)", Address: "TTestOnlyDoNotSendAnything00000000", Min: "1"}
 	bridge.OpenedLinks = func(link string) { clipMu.Lock(); opened = append(opened, link); clipMu.Unlock() }
 	bridge.OpenOnPC = func(link string) error {
 		clipMu.Lock()
 		opened = append(opened, "(chrome) "+link)
+		clipMu.Unlock()
+		return nil
+	}
+	if *crashes > 0 {
+		report := filepath.Join(*data, "crash.log")
+		_ = os.WriteFile(report, []byte("SwiftGet crashed (test)."), 0o644)
+		bridge.SetStartInfo(app, bridge.StartInfo{Restarted: true, Crashes: *crashes, Report: report, Recovered: m.Recovered()})
+	} else if r := m.Recovered(); len(r) > 0 {
+		bridge.SetStartInfo(app, bridge.StartInfo{Recovered: r})
+	}
+	bridge.OpenReport = func(path string) error {
+		clipMu.Lock()
+		opened = append(opened, "(report) "+path)
+		clipMu.Unlock()
+		return nil
+	}
+	bridge.ReportDir = func() string { return filepath.Join(*data, "Desktop") }
+	bridge.ShowReportFile = func(path string) error {
+		clipMu.Lock()
+		opened = append(opened, "(problem report) "+path)
 		clipMu.Unlock()
 		return nil
 	}
@@ -238,8 +276,8 @@ func main() {
 			clipMu.Unlock()
 		},
 	})
-	m.SetOnUpdate(func(s engine.Snapshot) {
-		b, _ := json.Marshal(s)
+	bridge.SetSender(app, func(u bridge.Update) {
+		b, _ := json.Marshal(u)
 		broadcast(append([]byte("snapshot\n"), b...))
 	})
 
@@ -287,6 +325,8 @@ func main() {
 		mu.Lock()
 		subs[c] = true
 		mu.Unlock()
+		bridge.ResetUpdates(app) // a window that just connected knows nothing yet
+		app.Watching(true)       // and someone looks at it
 		defer func() { mu.Lock(); delete(subs, c); mu.Unlock() }()
 		fl := w.(http.Flusher)
 		for {

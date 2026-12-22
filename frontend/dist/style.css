@@ -685,3 +685,25 @@ audio.player { background: none; }
 .dialog .tgbox .tgok { overflow-wrap: anywhere; font-size: 13px; font-weight: 400; }
 /* The guide's buttons stay in sight when its page is longer than the window. */
 .dialog.welcome .dlgbtns { position: sticky; bottom: -22px; margin: 22px -24px -22px; padding: 14px 24px 22px; background: var(--panel); }
+
+/* Tour: the lit part's huge shadow dims the window; a card beside it says what it does. */
+.tour { position: fixed; inset: 0; z-index: 40; }
+.tourhole { position: fixed; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 200vmax rgba(6, 6, 8, .74), 0 0 0 2px var(--accent);
+  transition: left .45s cubic-bezier(.2, .8, .2, 1), top .45s cubic-bezier(.2, .8, .2, 1), width .45s cubic-bezier(.2, .8, .2, 1), height .45s cubic-bezier(.2, .8, .2, 1); }
+.tourcard { position: fixed; width: 304px; max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--line2); border-radius: 10px;
+  padding: 16px 16px 14px; box-shadow: 0 18px 44px rgba(0, 0, 0, .5); transition: left .45s cubic-bezier(.2, .8, .2, 1), top .45s cubic-bezier(.2, .8, .2, 1), opacity .16s; }
+.tourcard.fade { opacity: 0; }
+.tour.still .tourhole, .tour.still .tourcard { transition: none; }
+.tourstep { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.tourcard h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.tourcard p { margin: 0; color: #c9cad0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.tourfoot { display: flex; align-items: center; gap: 6px; margin-top: 16px; }
+.tourdots { display: flex; gap: 5px; margin-right: auto; min-width: 0; }
+.tourdots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line2); transition: width .3s, background .3s; }
+.tourdots i.on { width: 16px; background: var(--accent); }
+.btn.tourskip { background: none; box-shadow: none; color: var(--muted); height: 28px; padding: 0 6px; font-size: 13px; }
+.btn.tourskip:hover { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .tourhole, .tourcard, .tourdots i { transition: none; } }
+
+/* Long lists: rows out of sight are not drawn until they scroll into view. */
+.qlist .qi { content-visibility: auto; contain-intrinsic-size: auto 33px; } /* 33 px + 20 px padding = a row */

@@ -272,8 +272,7 @@ function renderQueue() {
       const r = qrow(key, () => {
         if (selected === key) { toggleGroup(name); actionsKey = ''; renderQueue(); renderDetail(); } else select(key);
       });
-      r.classList.add('grp');
-      r.dataset.set = name;
+      if (r.dataset.set !== name) { r.classList.add('grp'); r.dataset.set = name; }
       setIcon(r, 'group');
       const sum = groupSum(grp);
       const open = isOpen(name);
@@ -284,17 +283,23 @@ function renderQueue() {
         qn.textContent = '';
         qn.append(el('span', 'caret' + (open ? ' open' : ''), '▸'), el('span', 'gname', name), el('span', 'gcount', grp.length + ' files'));
       }
-      r.title = name + ' (' + grp.length + ' files). Click again to show or hide them.';
-      r.setAttribute('aria-expanded', open);
       const [word, cls] = groupStatus(sum);
-      const qs = r.querySelector('.qs');
-      qs.textContent = word; qs.className = 'qs ' + cls;
-      const bar = r.querySelector('.bar');
-      bar.className = 'bar ' + (sum.done === sum.n ? 'done' : sum.running ? '' : sum.problem ? 'problem' : 'paused');
-      bar.firstChild.style.width = sum.pct + '%';
-      r.classList.toggle('sel', key === selected || picked.has(key));
-      r.classList.toggle('picked', picked.has(key));
-      r.hidden = !grp.some((x) => inFilter(x) && inKind(x, groups));
+      const barCls = 'bar ' + (sum.done === sum.n ? 'done' : sum.running ? '' : sum.problem ? 'problem' : 'paused');
+      const hide = !grp.some((x) => inFilter(x) && inKind(x, groups));
+      const look = [qkey, word, cls, barCls, sum.pct, key === selected || picked.has(key), picked.has(key), hide].join('\u0001');
+      if (r._look !== look) {
+        r._look = look;
+        r.title = name + ' (' + grp.length + ' files). Click again to show or hide them.';
+        r.setAttribute('aria-expanded', open);
+        const qs = r.querySelector('.qs');
+        qs.textContent = word; qs.className = 'qs ' + cls;
+        const bar = r.querySelector('.bar');
+        bar.className = barCls;
+        bar.firstChild.style.width = sum.pct + '%';
+        r.classList.toggle('sel', key === selected || picked.has(key));
+        r.classList.toggle('picked', picked.has(key));
+        r.hidden = hide;
+      }
       place(r);
       for (const c of grp) drawOne(c, true, !open);
       continue;
@@ -305,21 +310,27 @@ function renderQueue() {
   function drawOne(v, child, folded) {
     seen.add(v.id);
     const r = qrow(v.id, () => select(v.id));
-    r.dataset.id = v.id;
-    r.classList.toggle('child', child);
-    r.querySelector('.qn').textContent = v.fileName;
-    setIcon(r, v.torrent ? 'torrent' : v.category);
-    r.title = v.fileName;
     const [word, cls] = queueStatus(v);
-    const qs = r.querySelector('.qs');
-    qs.textContent = word;
-    qs.className = 'qs ' + cls;
-    const bar = r.querySelector('.bar');
-    bar.className = 'bar ' + (v.status === 'paused' || v.status === 'waiting' || v.status === 'asking' || v.status === 'link' ? 'paused' : v.status === 'done' ? 'done' : v.status === 'error' ? 'problem' : '');
-    bar.firstChild.style.width = pct(v) + '%';
-    r.classList.toggle('sel', v.id === selected || picked.has(v.id));
-    r.classList.toggle('picked', picked.has(v.id));
-    r.hidden = folded || !inFilter(v) || !inKind(v, groups);
+    const barCls = 'bar ' + (v.status === 'paused' || v.status === 'waiting' || v.status === 'asking' || v.status === 'link' ? 'paused' : v.status === 'done' ? 'done' : v.status === 'error' ? 'problem' : '');
+    const hide = folded || !inFilter(v) || !inKind(v, groups);
+    const look = [child, v.fileName, v.torrent ? 'torrent' : v.category, word, cls, barCls, pct(v), v.id === selected || picked.has(v.id), picked.has(v.id), hide].join('\u0001');
+    if (r._look !== look) { // only rows that look different are touched (3,000 rows, twice a second)
+      r._look = look;
+      r.dataset.id = v.id;
+      r.classList.toggle('child', child);
+      r.querySelector('.qn').textContent = v.fileName;
+      setIcon(r, v.torrent ? 'torrent' : v.category);
+      r.title = v.fileName;
+      const qs = r.querySelector('.qs');
+      qs.textContent = word;
+      qs.className = 'qs ' + cls;
+      const bar = r.querySelector('.bar');
+      bar.className = barCls;
+      bar.firstChild.style.width = pct(v) + '%';
+      r.classList.toggle('sel', v.id === selected || picked.has(v.id));
+      r.classList.toggle('picked', picked.has(v.id));
+      r.hidden = hide;
+    }
     place(r);
   }
   for (const [id, r] of rows) if (!seen.has(id)) { r.remove(); rows.delete(id); }
@@ -381,7 +392,7 @@ function select(id) {
   // A download inside a folded group: unfold it, so the chosen one shows.
   const v = snap.downloads.find((x) => x.id === id);
   if (v && v.set && !isOpen(v.set) && groupsOf(snap.downloads).has(v.set)) { toggleGroup(v.set); renderQueue(); }
-  for (const [rid, r] of rows) r.classList.toggle('sel', rid === id);
+  for (const [rid, r] of rows) { r.classList.toggle('sel', rid === id); r._look = ''; }
   renderDetail();
 }
 
@@ -395,7 +406,7 @@ function pickedIds() {
 }
 function visibleKeys() { return [...$('#qlist').children].filter((r) => !r.hidden && r.classList.contains('qi')).map(rowKey); }
 function showPicks() {
-  for (const [k, r] of rows) { r.classList.toggle('picked', picked.has(k)); r.classList.toggle('sel', k === selected || picked.has(k)); }
+  for (const [k, r] of rows) { r.classList.toggle('picked', picked.has(k)); r.classList.toggle('sel', k === selected || picked.has(k)); r._look = ''; }
   actionsKey = '';
   renderDetail();
 }
@@ -495,7 +506,7 @@ function renderDetail() {
     const first = snap.downloads.find((x) => inFilter(x) && inKind(x, groups)) || snap.downloads[0];
     if (groups.has(first.set)) { select('g:' + first.set); return; }
     selected = first.id;
-    for (const [rid, r] of rows) r.classList.toggle('sel', rid === selected);
+    for (const [rid, r] of rows) { r.classList.toggle('sel', rid === selected); r._look = ''; }
     v = first;
   }
   $('#dempty').hidden = !!v;
@@ -1480,11 +1491,28 @@ async function openSettings() {
   upBtn.id = 'setUpdCheck';
   const welBtn = button('Show the welcome guide again', 'small', () => { closeDialog(); setTimeout(openWelcome, 0); });
   welBtn.id = 'setWelcome';
+  const tourBtn = button('Show me around', 'small', () => { closeDialog(); setTimeout(startTour, 0); });
+  tourBtn.id = 'setTour';
   const updOn = el('input'); updOn.type = 'checkbox'; updOn.checked = !s.noUpdateCheck; updOn.id = 'setUpdAuto';
   const updLab = el('label', 'check'); updLab.append(updOn, document.createTextNode('Look for a newer SwiftGet once a day (it asks before it installs)'));
-  const upRow = el('div', 'row'); upRow.append(upBtn, welBtn);
+  const upRow = el('div', 'row'); upRow.append(upBtn, welBtn, tourBtn);
+  // Problem report: the log stays on this PC; a report is made only on a press.
+  const lRep = el('label', '', 'Something not working?');
+  const hRep = el('div', 'hint', 'SwiftGet keeps a log on this PC of what happens: downloads that start, stop or fail and why, and crashes. It never sends it anywhere. "Make a problem report" saves it as one small file on your Desktop, to send to whoever helps you. It has the names of your downloads and the sites they came from, but no passwords, cookies or logins.');
+  hRep.id = 'setRepHint';
+  const repOut = el('div', 'ext ok'); repOut.id = 'setRepOut'; repOut.hidden = true;
+  const repBtn = button('Make a problem report', 'small', async () => {
+    repBtn.disabled = true;
+    try {
+      const p = await api().MakeReport();
+      repOut.hidden = false; repOut.className = 'ext ok';
+      repOut.textContent = 'Saved on your Desktop: ' + p.split('\\').pop();
+    } catch (e) { repOut.hidden = false; repOut.className = 'ext bad'; repOut.textContent = String(e); }
+    repBtn.disabled = false;
+  });
+  repBtn.id = 'setReport';
   const pages = [
-    ['general', 'General', [l1, rowDir, h1, askLab, lF, fList, scanLab, lU, unzipLab, hU, lPw, pwBox, hPw, lC, clipLab, hC, lTr, trayLab, hTr, lUp, upLine, updLab, upRow, upOut]],
+    ['general', 'General', [l1, rowDir, h1, askLab, lF, fList, scanLab, lU, unzipLab, hU, lPw, pwBox, hPw, lC, clipLab, hC, lTr, trayLab, hTr, lUp, upLine, updLab, upRow, upOut, lRep, hRep, repBtn, repOut]],
     ['sites', 'Sites and folders', [lSi, hSi, sitesBox, addSite, lRu, hRu, rulesBox, addRule, el('label', '', 'TV shows'), tvLab, lLo, hLo, loginsBox, addLogin]],
     ['downloads', 'Downloads', [l2, conns, h2, l3, active]],
     ['desktop', 'Games and desktop', [el('label', '', 'Full-screen games and films'), fullLab, hFull, el('label', '', 'Speed meter'), meterLab, hMeter, el('label', '', 'When a download is done'), doneLab, hDone, soundLab]],
@@ -3232,16 +3260,49 @@ function drawLiveBox(link, v) {
   setTimeout(() => go.focus(), 0);
 }
 
+// A whole list (api().Snapshot()): the rows the window knows are replaced.
 function setSnap(s) {
   s = s || {};
   s.downloads = Array.isArray(s.downloads) ? s.downloads : [];
   s.history = Array.isArray(s.history) ? s.history : [];
   snap = s;
+  // Shown now; "known" stays what the updates said (their changes are counted
+  // from that), and the next update redraws the list from it.
+  known.dirty = true;
 }
 
-function render() {
+// The "snapshot" event carries only the downloads that changed since the last
+// one (bridge/updates.go). Returns whether anything in the list changed.
+const known = { seq: -1, byId: new Map(), order: [] };
+function takeUpdate(u) {
+  if (!u || !Array.isArray(u.downloads)) return false;
+  if (!u.full && u.seq !== known.seq + 1) {
+    // One was missed (or the window just started): ask for everything, keep what is shown meanwhile.
+    if (!known.asked) { known.asked = true; call(api().FullUpdate()); }
+    snap = { ...u, downloads: snap.downloads, history: Array.isArray(u.history) ? u.history : [] };
+    return false;
+  }
+  known.asked = false;
+  if (u.full) known.byId = new Map();
+  for (const v of u.downloads) known.byId.set(v.id, v);
+  if (u.order) {
+    known.order = u.order;
+    if (!u.full) { const keep = new Set(u.order); for (const id of known.byId.keys()) if (!keep.has(id)) known.byId.delete(id); }
+  }
+  known.seq = u.seq;
+  const changed = u.full || !!u.order || u.downloads.length > 0 || known.dirty;
+  known.dirty = false;
+  u.downloads = known.order.map((id) => known.byId.get(id)).filter(Boolean);
+  u.history = Array.isArray(u.history) ? u.history : [];
+  snap = u;
+  return changed;
+}
+
+// quiet: nothing in the list changed, so its rows are left alone (they are
+// redrawn at once by whatever changes the selection, the filter or a group).
+function render(quiet) {
   renderTop();
-  renderQueue();
+  if (!quiet) renderQueue();
   renderDetail();
   watchParts();
 }
@@ -3352,6 +3413,7 @@ function init() {
   $('#clipGo').addEventListener('click', () => call(takeClip()));
   $('#clipNo').addEventListener('click', hideClip);
   setupUpdates();
+  showStartNote();
   document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
     filter = c.dataset.f; setChip(); renderQueue(); renderDetail();
   }));
@@ -3400,7 +3462,15 @@ function init() {
     if (looksLikeLink(t) && !dlgOpen) openAdd(t.split('\n').filter((l) => !l.startsWith('#')).join('\n').trim());
   });
 
-  window.runtime.EventsOn('snapshot', (s) => { setSnap(s); render(); selfTestCheck(); maybeAsk(); checkWhenDone(); });
+  window.runtime.EventsOn('snapshot', (u) => { render(!takeUpdate(u)); selfTestCheck(); maybeAsk(); checkWhenDone(); });
+  // Hidden or minimised: SwiftGet sends updates every 5 s instead of twice a second.
+  // Said a moment later: a page that is closing also turns "hidden", and must
+  // not slow down the updates of the window that stays.
+  let seen;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(seen);
+    seen = setTimeout(() => call(api().Watching(!document.hidden)), 300);
+  });
   window.runtime.EventsOn('clip', (link) => showClip(link));
   // The Chrome extension sent a page ("Save this page" / "Download all game parts"): show what is on it.
   window.runtime.EventsOn('grab', (id) => {
@@ -4033,6 +4103,19 @@ async function lookForUpdate() {
   $('#updBar').dataset.version = u.latest;
   $('#updBar').hidden = false;
 }
+// After a crash (SwiftGet started again by itself) or a damaged saved file: a
+// quiet bar, once.
+function showStartNote() {
+  api().StartNote().then((n) => {
+    if (!n || !n.text) return;
+    $('#startText').textContent = n.text;
+    $('#startReport').hidden = !n.report;
+    $('#startBar').hidden = false;
+  }).catch(() => {});
+  $('#startNo').addEventListener('click', () => { $('#startBar').hidden = true; });
+  $('#startReport').addEventListener('click', () => call(api().ShowCrashReport()));
+}
+
 function setupUpdates() {
   $('#updNo').addEventListener('click', () => { localStorage.setItem('updLater', $('#updBar').dataset.version); $('#updBar').hidden = true; });
   $('#updGo').addEventListener('click', async () => {
@@ -4064,14 +4147,8 @@ async function openWelcome() {
     el('p', '', 'This is optional, but it is the easiest way to use SwiftGet: Chrome hands it every download by itself, and videos get a Download button.'),
     chromeSteps(),
   ]);
-  const tips = el('ul', 'wlist');
-  for (const t of ['Paste a link in the box at the top. For many links at once, press Add and put one on each line. Video and magnet links work too.',
-    'A game in many parts? Paste the link of the page that lists them and choose "Download all game parts".',
-    'To keep a web page, paste its link and choose "Save this page": text, pictures, videos and tables in one go.',
-    'Type words instead of a link to search for videos and torrents.',
-    'Closing the window keeps downloads running: SwiftGet stays next to the clock. Right-click its icon there to quit.']) tips.append(el('li', '', t));
-  const s3 = step('You are ready', [tips, el('p', 'muted', 'You can see this guide again in Settings > General.')]);
-  const steps = [s1, s2, s3];
+  s2.append(el('p', 'muted', 'Next, a short tour shows where everything is. Closing the window keeps downloads running: SwiftGet stays next to the clock.'));
+  const steps = [s1, s2];
   const dots = el('div', 'wdots');
   let at = 0;
   const btns = openDialog('Getting started', [...steps, dots], [
@@ -4080,6 +4157,7 @@ async function openWelcome() {
     ['Next', 'primary', () => {
       if (at < steps.length - 1) { at++; draw(); return true; }
       call(api().SetWelcomed());
+      setTimeout(startTour, 0); // the last Next is "Show me around"
     }],
   ]);
   btns[0].id = 'wSkip'; btns[1].id = 'wBack'; btns[2].id = 'wNext';
@@ -4089,10 +4167,130 @@ async function openWelcome() {
     steps.forEach((x, i) => { x.hidden = i !== at; });
     dots.textContent = 'Step ' + (at + 1) + ' of ' + steps.length;
     btns[1].hidden = at === 0;
-    btns[0].hidden = at === steps.length - 1;
-    btns[2].textContent = at === steps.length - 1 ? 'Start using SwiftGet' : 'Next';
+    btns[0].textContent = at === steps.length - 1 ? 'Not now' : 'Skip';
+    btns[2].textContent = at === steps.length - 1 ? 'Show me around' : 'Next';
   }
   draw();
+}
+
+// ---------- Tour: dims the window, lights one part, a card says what it does ----------
+// (After the welcome guide; Settings > General "Show me around" starts it again.)
+let tour = null;
+function tourStops() {
+  return [
+    { at: '#btnParts', menu: true, side: 'left', title: 'Download all game parts',
+      text: 'A game split into many parts? Paste the page that lists them (DataNodes, FuckingFast and others). SwiftGet finds every part and downloads them together.' },
+    { at: '#omniForm', title: 'Videos in the quality you want',
+      text: 'Paste a YouTube link, or one from 1,000+ other sites. You pick the quality, subtitles, or just the sound. Playlists and channels work too.' },
+    { at: '#btnAdd', title: 'Torrents: only the files you need',
+      text: 'Add a magnet link or a .torrent file, then tick just the files you want. "Only English" skips the other language packs in one click.' },
+    { at: '#kinds', title: 'Everything in its own folder',
+      text: 'Videos, music, programs and the rest go into their own folders. Pick other folders, for each kind or each site, in Settings.' },
+    { at: '#btnSettings', title: 'SwiftGet in Chrome',
+      text: 'Settings > Chrome adds SwiftGet to Chrome. Then Chrome hands it every download, and videos get a Download button.' },
+    { at: '#btnSupport', title: 'Like SwiftGet?',
+      text: 'It is free, with no ads. If it saves you time, the cup shows how you can support it.' },
+  ].filter((x) => { const e = $(x.at); return e && !e.hidden && (x.menu || e.getClientRects().length); });
+}
+function startTour() {
+  if (tour || dlgOpen) return;
+  const stops = tourStops();
+  if (!stops.length) return;
+  const menu = $('#moreMenu');
+  const root = el('div', 'tour'); root.id = 'tour';
+  const hole = el('div', 'tourhole');
+  const card = el('div', 'tourcard'); card.id = 'tourCard';
+  card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'tourTitle');
+  const stepN = el('div', 'tourstep'); stepN.id = 'tourStep';
+  const title = el('h3'); title.id = 'tourTitle';
+  const text = el('p'); text.id = 'tourText';
+  const dots = el('div', 'tourdots');
+  stops.forEach(() => dots.append(el('i')));
+  const skip = button('Skip tour', 'tourskip', () => end()); skip.id = 'tourSkip';
+  const back = button('Back', 'small', () => { if (at > 0) go(at - 1); }); back.id = 'tourBack';
+  const next = button('Next', 'small primary', () => { if (at < stops.length - 1) go(at + 1); else end(); }); next.id = 'tourNext';
+  const foot = el('div', 'tourfoot'); foot.append(dots, skip, back, next);
+  card.append(stepN, title, text, foot);
+  root.append(hole, card);
+  // Nothing behind the tour reacts while it shows (clicks, the More menu closing itself, shortcuts).
+  for (const ev of ['mousedown', 'click', 'contextmenu', 'dblclick']) root.addEventListener(ev, (e) => { e.stopPropagation(); if (!card.contains(e.target)) e.preventDefault(); });
+  const keys = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); end(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); next.click(); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); back.click(); return; }
+    if (e.key === 'Tab') { // keep the keyboard inside the card
+      const f = [skip, back, next].filter((b) => !b.hidden);
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  };
+  document.addEventListener('keydown', keys, true);
+  const lastFocused = document.activeElement;
+  let at = 0, swapT = 0;
+  const placeHole = () => {
+    const t = $(stops[at].at);
+    if (!t) return null;
+    const r = t.getBoundingClientRect(), pad = 4;
+    const x = Math.max(2, r.left - pad), y = Math.max(2, r.top - pad);
+    const w = Math.min(innerWidth - 2, r.right + pad) - x, h = Math.min(innerHeight - 2, r.bottom + pad) - y;
+    Object.assign(hole.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+    return { x, y, w, h };
+  };
+  const placeCard = (b) => {
+    if (!b) return;
+    const W = innerWidth, H = innerHeight, cw = card.offsetWidth, ch = card.offsetHeight, gap = 14, m = 12;
+    const fits = ([a, c]) => a >= m && c >= m && a + cw <= W - m && c + ch <= H - m;
+    const left = [b.x - cw - gap, b.y], right = [b.x + b.w + gap, b.y];
+    const belowR = [b.x + b.w - cw, b.y + b.h + gap], belowL = [b.x, b.y + b.h + gap], above = [b.x + b.w - cw, b.y - ch - gap];
+    const tries = stops[at].side === 'left' ? [left, belowR, right, belowL, above] : [belowR, belowL, right, left, above];
+    let p = tries.find(fits);
+    if (!p) p = [Math.min(Math.max(m, b.x + b.w + gap), W - cw - m), Math.min(Math.max(m, b.y), H - ch - m)];
+    card.style.left = Math.round(p[0]) + 'px'; card.style.top = Math.round(p[1]) + 'px';
+  };
+  const place = () => placeCard(placeHole());
+  const fill = () => {
+    const st = stops[at];
+    stepN.textContent = 'Step ' + (at + 1) + ' of ' + stops.length;
+    title.textContent = st.title; text.textContent = st.text;
+  };
+  const buttons = () => { // at once (only the words fade), so Back never lingers on the first stop
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at));
+    back.hidden = at === 0;
+    next.textContent = at === stops.length - 1 ? 'Done' : 'Next';
+  };
+  const showMenu = (on) => { menu.hidden = !on; $('#btnMore').setAttribute('aria-expanded', String(on)); };
+  function go(i) {
+    at = i;
+    showMenu(!!stops[at].menu);
+    buttons();
+    if (back.hidden && document.activeElement === back) next.focus();
+    const b = placeHole();
+    card.classList.add('fade');
+    clearTimeout(swapT);
+    swapT = setTimeout(() => { fill(); placeCard(b); card.classList.remove('fade'); next.focus(); }, 160);
+  }
+  function end() {
+    if (!tour) return;
+    clearInterval(tour.tick); clearTimeout(swapT);
+    document.removeEventListener('keydown', keys, true);
+    removeEventListener('resize', place);
+    showMenu(false);
+    root.remove();
+    tour = null;
+    if (lastFocused && lastFocused.focus) lastFocused.focus();
+  }
+  // First stop: everything in place before it shows (no gliding in from the corner).
+  showMenu(!!stops[0].menu);
+  root.classList.add('still');
+  document.body.append(root);
+  fill(); buttons(); place();
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('still')));
+  next.focus();
+  addEventListener('resize', place);
+  // The list changes underneath (counts, a box that must open): keep the light on its part, or step aside.
+  tour = { end, tick: setInterval(() => { if (dlgOpen) end(); else placeHole(); }, 400) };
 }
 
 // Start (last, so everything above is ready).

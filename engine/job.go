@@ -48,6 +48,7 @@ type job struct {
 	workers  []*worker          // mu
 	bytes    atomic.Int64
 	finished chan struct{}
+	began    time.Time // when this run started (for the log)
 
 	conns   int
 	scan    bool
@@ -78,6 +79,8 @@ func (m *Manager) startLocked(d *Download) {
 	d.Status = StatusRunning
 	d.Error = ""
 	m.jobs[d.ID] = j
+	j.began = time.Now()
+	Logf("start #%s %s %q from %s (%s, %d connections)", d.ID, kindOf(d), d.FileName, firstOf(d.URL, d.Page), sizeLog(d.Size), j.conns)
 	go j.run()
 }
 
@@ -151,6 +154,7 @@ func (j *job) run() {
 		d.Status = StatusError
 		d.Error = "The download stopped before it was complete. Press Resume."
 	}
+	j.logEnd(err)
 	j.workers = nil
 	m.today += j.bytes.Swap(0) // bytes since the last speed tick still count for "today"
 	delete(m.jobs, d.ID)
@@ -171,8 +175,10 @@ func (j *job) withRetry(ctx context.Context, fn func() error) error {
 		}
 		attempts++
 		if attempts > j.m.opt.MaxRetries {
+			Logf("#%s gave up after %d tries: %v", j.d.ID, attempts, err)
 			return err
 		}
+		Logf("#%s try %d failed, trying again in %s: %v", j.d.ID, attempts, j.backoff(attempts), err)
 		if !sleepCtx(ctx, j.backoff(attempts)) {
 			return ctx.Err()
 		}
@@ -545,7 +551,11 @@ func (j *job) fillPart(ctx context.Context, w *worker, idx int, multi bool) erro
 		d.Retries++
 		m.mu.Unlock()
 		if attempts > m.opt.MaxRetries {
+			Logf("#%s connection %d gave up after %d tries: %v", d.ID, idx+1, attempts, err)
 			return err
+		}
+		if attempts == 1 {
+			Logf("#%s connection %d dropped, reconnecting: %v", d.ID, idx+1, err)
 		}
 		if !sleepCtx(ctx, j.backoff(attempts)) {
 			return nil

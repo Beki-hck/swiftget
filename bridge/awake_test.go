@@ -25,6 +25,10 @@ func TestKeepAwakeReal(t *testing.T) {
 		return s
 	}
 	keepAwake(true)
+	// Asked from its own thread: give it a moment (it was read too early once).
+	for end := time.Now().Add(2 * time.Second); state()&esSystemRequired == 0 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
 	if state()&esSystemRequired == 0 {
 		t.Fatalf("Windows was not asked to stay awake (state %#x)", state())
 	}

@@ -129,7 +129,7 @@ func explain(stderr string) error {
 	case strings.Contains(low, "sign in to confirm your age") || strings.Contains(low, "age-restricted"):
 		return perm("This video is only for signed-in adults. Sign in to the site in Chrome, then use the Download button on the video.")
 	case strings.Contains(low, "sign in to confirm") || strings.Contains(low, "not a bot"):
-		return errors.New("YouTube asks to confirm you are not a robot. Try again in a while; SwiftGet also updates yt-dlp, which usually fixes this.")
+		return errors.New("YouTube asks to confirm you are not a robot. Sign in to YouTube in your browser (with the SwiftGet extension), then try again; or try again in a while.")
 	case strings.Contains(low, "members-only") || strings.Contains(low, "join this channel"):
 		return perm("This video is only for paying members of the channel.")
 	case strings.Contains(low, "video unavailable") || strings.Contains(low, "has been removed") || strings.Contains(low, "http error 404"):

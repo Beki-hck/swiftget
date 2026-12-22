@@ -129,6 +129,7 @@ func (m *Manager) GiveLink(id string, o AddOptions) error {
 	}
 	d.relinked = d.Downloaded() > 0
 	d.Error = ""
+	Logf("#%s got its file link from Chrome: %s", d.ID, d.URL)
 	if d.relinked {
 		d.Note = "Got a fresh link. It carries on from where it stopped."
 	} else {
@@ -148,6 +149,7 @@ func (m *Manager) LinkFailed(id, msg string, again bool) {
 	m.mu.Lock()
 	if d := m.find(id); d != nil {
 		d.resolving = false
+		Logf("#%s host page %s did not give the file: %s (try again later: %v)", d.ID, d.Page, msg, again)
 		if again && d.Status == StatusLink {
 			d.Note = msg
 		} else if d.Status == StatusLink && m.nextMirrorLocked(d, msg) {
@@ -169,6 +171,7 @@ func (m *Manager) LinkLater(id, msg string, wait time.Duration) {
 	if d := m.find(id); d != nil {
 		d.resolving = false
 		if d.Status == StatusLink {
+			Logf("#%s host says wait %s: %s", d.ID, wait.Round(time.Second), msg)
 			d.Note = msg
 			d.linkAfter = time.Now().Add(wait)
 		}
@@ -210,6 +213,7 @@ func (m *Manager) nextMirrorLocked(d *Download, why string) bool {
 		return false
 	}
 	from := pageHost(d)
+	Logf("#%s moves from %s to another host (%s)", d.ID, from, why)
 	d.Page, d.Mirrors = d.Mirrors[0], d.Mirrors[1:]
 	d.Linked, d.Relinks, d.resolving = false, 0, false
 	d.Status, d.Error = StatusLink, ""

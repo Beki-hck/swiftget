@@ -14,7 +14,7 @@ const free = (port) => new Promise((ok) => {
   s.once('error', () => ok(false));
   s.listen(port, '127.0.0.1', () => s.close(() => ok(true)));
 });
-for (const [name, first] of Object.entries({ SITE: 8765, APP_UI: 7790, CATCH: 7791, EXT_UI: 7792, AUTO_UI: 7793, FTP: 8721 })) {
+for (const [name, first] of Object.entries({ SITE: 8765, APP_UI: 7790, CATCH: 7791, EXT_UI: 7792, AUTO_UI: 7793, FTP: 8721, ROBUST_UI: 7794 })) {
   const key = 'SWIFTGET_PORT_' + name;
   for (const p of [first, first + 10000, first + 20000, first + 30000]) {
     if (process.env[key]) break;

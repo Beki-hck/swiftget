@@ -40,6 +40,8 @@ type Pages struct {
 
 	extVersion string          // the extension on the line ("" = none)
 	extAsked   map[string]bool // versions already told to take the newer one
+
+	signIn signInAsks // YouTube sign-in asked from the browser (ytsignin.go)
 }
 
 // StartPages connects the live line to the download list (called by main).
@@ -127,6 +129,10 @@ func (p *Pages) tick() {
 func (p *Pages) message(msg catcher.Msg) {
 	if msg.Type == "hello" {
 		p.hello(limitText(msg.Version, 20))
+		return
+	}
+	if msg.Type == "cookies" {
+		p.gotSignIn(msg.Job, msg.Text)
 		return
 	}
 	p.mu.Lock()
