@@ -9,6 +9,9 @@ A fast, free and open-source download manager for Windows.
 >
 > Windows shows it because SwiftGet is not signed. A signing certificate costs money every year, and SwiftGet is free, so I don't pay for one. You don't have to take my word for it: all the code is on this page, GitHub builds the download from it, and you can [check that your copy is the real one](#check-your-download).
 
+> [!NOTE]
+> **SwiftGet is new, and one person makes it.** It has mostly been tested on Windows 11 with Chrome. It should work on Windows 10 and in browsers like Brave and Edge, but they have had little or no testing, so you may run into errors. It does not run on Mac or Linux. If something breaks, please [tell me](#your-privacy-and-reporting-a-problem).
+
 ## What it can do
 
 ### Downloads
@@ -145,6 +148,16 @@ go run ./cmd/updatekey sign -key C:\private\swiftget-update.key -version 0.9.2 -
 | `search/` | In-app search (YouTube, Internet Archive, qBittorrent search plugins) |
 | `cmd/setup/` | The installer |
 | `e2e/`, `internal/testpage/`, `cmd/uiharness/` | Tests and the pretend websites they use |
+
+## Help make it better
+
+Bug fixes and improvements are welcome, and so is building your own version on top of SwiftGet.
+
+1. **Fork** this project (the button at the top right makes your own copy).
+2. Make your change and try it. `test.ps1` runs the tests.
+3. Open a **pull request** and say what you changed and why. I look at each one before it goes in.
+
+Not a programmer? A clear [bug report](../../issues) helps just as much: say what you did, what happened and which Windows and browser you use.
 
 ## Please use it fairly
 
